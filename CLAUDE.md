@@ -1,0 +1,39 @@
+# CLAUDE.md — rules for working in this repo
+
+These rules are for any AI coding agent working here (Claude Code, GitHub Copilot, or another tool), not only Claude.
+
+Soccer Matches ("Matches Queue") is a FastAPI + SQLAlchemy backend (`backend/`), a Next.js frontend (`frontend/`), Alembic migrations (`alembic/`), and a Postgres database on Supabase in production. [docs/CODEBASE.md](docs/CODEBASE.md) describes how it all works: read its headings, then the sections that touch your task, before making changes.
+
+## Hard rules
+1. **Never touch production data.** Production is the Supabase database. Don't point local dev, tests or scripts at it, and don't run `alembic upgrade`/`downgrade` or `python -m app.scripts.sync_db` against it. Only the owner runs anything against production. Tests use the SQLite test database from `backend/tests/conftest.py`.
+2. **Never print or commit secrets.** The secrets live in `backend/.env` and `frontend/.env.local`: `DATABASE_URL`, `SECRET_KEY`, `FOOTBALL_DATA_API_TOKEN`. To check config, print only key names or yes/no results (e.g. "`DATABASE_URL` points at Supabase: no"), never values. New settings go in `backend/.env.example` with a placeholder value.
+3. **The football-data.org API is free-tier: 10 requests a minute.** Tests mock it (see `conftest.py`). Don't call the real API unless the owner approves a manual check.
+4. **Don't deploy.** Merging to `main` deploys the frontend automatically (AWS Amplify). Backend deploys are manual (build a Docker image, push it to ECR, update both Lambdas: [docs/hosting/deploying_latest_backend_docker_container.md](docs/hosting/deploying_latest_backend_docker_container.md)) and are done only by the owner. Never run AWS CLI commands that change anything, and never `docker push`.
+5. **Every per-user route requires the JWT** (`get_current_user`) and reads or writes only the current user's rows (`user_matches`). Checks happen on the server, not only by hiding things in the UI.
+6. **Schema changes need an Alembic migration** in `alembic/versions/`, with a working `downgrade()`. The owner applies it to production.
+
+## Commands
+Run from the repo root unless noted. The Python virtualenv is `venv/` at the root.
+- Backend tests: `cd backend && ../venv/bin/python -m pytest -q` (one file: add `tests/test_main.py`).
+- Frontend lint: `cd frontend && npm run lint`. **It reports 4 errors already on `main`.** Don't add new ones; fixing those 4 is a separate task.
+- Frontend types: `cd frontend && npx tsc --noEmit`.
+- Run locally: backend `cd backend && ../venv/bin/uvicorn app.main:app --reload` (port 8000); frontend `cd frontend && npm run dev` (port 3000). More in [docs/backend/local_testing.md](docs/backend/local_testing.md).
+
+## Every change
+- Backend tests pass, `tsc` is clean, and lint has no new errors.
+- New backend logic gets pytest tests in `backend/tests/`. Mock the football API and use the existing fixtures.
+- Update the docs **in the same change**: the affected sections of `docs/CODEBASE.md`, and the how-to docs under `docs/backend`, `docs/frontend` or `docs/hosting` if commands or setup changed.
+- A significant or hard-to-reverse decision gets a new ADR in `docs/adr/` (copy `0000-template.md`).
+- Add a line to `CHANGELOG.md`.
+- Nothing is pushed unreviewed. Before every push, an independent review runs over the unreviewed commits, following `.claude/agents/reviewer.md`.
+
+## Git workflow
+- One branch per feature or fix, created from an up-to-date `main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
+- The `/implement` skill (`.claude/skills/implement/SKILL.md`) encodes this workflow: plan approval, review, PR, walkthrough. The `/ask` skill (`.claude/skills/ask/SKILL.md`) answers questions about the code without changing it.
+- Small commits with conventional messages (`feat:`, `fix:`, `docs:`, `chore:`, `test:`). Never commit to `main`.
+- Never force-push, rewrite history or merge. Merging is the owner's.
+
+## Conventions
+- Pydantic v2 schemas (`backend/app/schemas.py`) at the API boundary. SQLAlchemy models live in `backend/app/models.py`.
+- Time-dependent code takes a `TimeProvider` (`backend/app/utils/time_provider.py`) so tests can control the clock.
+- Frontend: TypeScript, App Router, Tailwind. API calls use `NEXT_PUBLIC_API_URL`.
