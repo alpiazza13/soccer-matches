@@ -18,13 +18,14 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 ### 1. Secrets and production (blocking)
 - No secret values in tracked files, code, tests, docs or commit messages: database URLs with passwords, `SECRET_KEY`, the football API token, AWS keys. New settings have a placeholder in `backend/.env.example`.
 - `.env` files, `*.db` and `*.sqlite` remain gitignored.
-- Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS.
+- Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route.
+- Changes to `.github/workflows/` or `weekly_query.py` and its imports run against production after merge; the PR's Release section says so.
 - No logging of passwords, tokens or JWTs.
 
 ### 2. Security (blocking)
 - Every per-user route depends on `get_current_user` and scopes its queries to that user. No user's matches or settings are reachable by changing an ID.
 - Passwords are only ever hashed with the existing bcrypt helper. JWT handling (algorithm, expiry, signature checks) is unchanged unless the change is about it.
-- CORS origins are not widened (`backend/app/main.py`). The sync endpoints keep their authentication.
+- CORS origins are not widened (`backend/app/main.py`). `POST /api/matches/sync` keeps its authentication (`GET /api/matches/sync/status` is public on purpose).
 - The frontend doesn't render API or user text as raw HTML (no `dangerouslySetInnerHTML`).
 - New dependencies have a reason, a pinned version (backend) and a well-known publisher.
 
@@ -46,7 +47,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 
 ### 6. Tests
 - New backend logic has pytest tests, including edge cases (missing data, API errors, another user's data, stale vs. fresh sync).
-- Run the backend tests, `npm run lint` (CLAUDE.md lists the errors already on `main`; report only new ones) and `npx tsc --noEmit`, and report the results.
+- Run the backend tests (the command in CLAUDE.md, with its two variables), `npm run lint` (CLAUDE.md lists the errors already on `main`; report only new ones) and `npx tsc --noEmit`, and report the results.
 
 ### 7. Docs
 - `docs/CODEBASE.md` and any affected how-to docs are updated in the same change. `CHANGELOG.md` has an entry. A significant decision has an ADR in `docs/adr/`.

@@ -21,6 +21,6 @@ The files use the Agent Skills format and the `.claude/` folders, which GitHub C
 - No written process: less to maintain, but nothing stops an agent from hitting production or skipping review.
 
 ## Consequences
-- Commits made with an agent carry a `Co-Authored-By` line, so the history shows which changes came after this ADR.
+- Commits made with an agent carry a `Co-Authored-By` line when the tool adds one (Claude Code does), so the history shows which changes came after this ADR.
 - The rules must be kept up to date as the app changes (e.g. a new secret or a new deploy step goes in CLAUDE.md in the same change).
 - Copilot's support for Claude-format agents is partial. If the tool changes, check that the review step still runs as an independent pass, and add an `AGENTS.md` symlink to `CLAUDE.md` if the tool doesn't read it.

@@ -70,7 +70,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 - If you find the plan was wrong, or the docs contradict the code, stop and ask; don't silently pick one.
 
 ## Phase 4 — Verify and review
-1. Run the checks from CLAUDE.md: backend tests, `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
+1. Run the checks from CLAUDE.md: backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
 2. Run an **independent review** following `.claude/agents/reviewer.md`. In Claude Code, launch it as the `reviewer` subagent. In a tool that can't launch subagents, do the review as a separate pass that strictly follows that file's checklist and output format, and tell the owner it wasn't independent. In the reviewer's prompt, include: the request, the owner's decisions from Phase 2, your design choices that deserve scrutiny, and the assumptions you couldn't verify.
 3. Fix every finding you agree with, each as its own `fix:` commit (or a small group of related fixes). If you disagree with one, don't fix it; explain why in the PR and to the owner. Re-run the checks.
 4. **No unreviewed code leaves the session.** Before **every push** to the PR branch (the first one, then review fixes, walkthrough additions, owner requests):
@@ -88,6 +88,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 - **Checks**: the commands and their results.
 - **Release** — what merging does and what the owner must do after:
   - **Frontend**: merging to `main` deploys it automatically (Amplify). Say whether this PR changes `frontend/` and so goes live on merge.
+  - **Scheduled job**: changes to `.github/workflows/`, `backend/app/scripts/weekly_query.py`, or what it imports (`database.py`, `models.py`) run against production on GitHub Actions after merge, with no deploy step. Say so.
   - **Backend**: changes under `backend/` (including `requirements.txt` and `Dockerfile`) need the owner's manual image deploy to **both** Lambdas ([docs/hosting/deploying_latest_backend_docker_container.md](../../../docs/hosting/deploying_latest_backend_docker_container.md)).
   - **Migration**: if there is one, the owner runs `alembic upgrade head` against production. Say whether it must run before or after the backend deploy (usually before, so new code finds its columns), and whether the frontend going live on merge could call the backend before it's deployed.
   - Docs, tests and `.claude/` only: no release needed.
