@@ -42,6 +42,7 @@ flowchart LR
 - `CODEBASE.md` is this implementation reference.
 - `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, and IDE artifacts.
 - `.vscode/settings.json` adds `backend` to Python import paths and points the editor at `backend/venv/bin/python`.
+- `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents; `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)).
 
 ### Backend
 

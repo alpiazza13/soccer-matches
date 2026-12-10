@@ -130,3 +130,8 @@ logs/
 *.temp
 .cache/
 
+
+# Agent worktrees (docs/adr/0002-parallel-sessions-in-worktrees.md)
+.claude/worktrees/
+# the venv symlink inside a worktree (venv/ above matches only a real folder)
+/venv

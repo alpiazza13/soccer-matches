@@ -11,7 +11,7 @@ You are an independent code reviewer for the Soccer Matches repo. You did not wr
 2. The diff: `git diff main...HEAD` and `git log main..HEAD --oneline`, or only the commit range you were given.
 3. The sections of `docs/CODEBASE.md` that describe what the diff changes (find them with `grep -n '^#' docs/CODEBASE.md`).
 
-Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
+Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`, `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
 
 ## Review checklist (in priority order)
 
@@ -19,6 +19,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 - No secret values in tracked files, code, tests, docs or commit messages: database URLs with passwords, `SECRET_KEY`, the football API token, AWS keys. New settings have a placeholder in `backend/.env.example`.
 - `.env` files, `*.db` and `*.sqlite` remain gitignored.
 - Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route (run without CLAUDE.md's test variables, that would reach the configured database).
+- New migrations: `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root shows exactly one head.
 - Changes to `.github/workflows/`, `weekly_query.py` and its imports, or `backend/requirements.txt` run against production after merge; the PR's Release section says so.
 - No logging of passwords, tokens or JWTs.
 
