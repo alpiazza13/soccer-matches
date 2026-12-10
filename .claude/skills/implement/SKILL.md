@@ -1,0 +1,122 @@
+---
+name: implement
+description: End-to-end workflow for building a feature or fixing a bug in this repo — read the request, check prerequisites, propose a plan (or reproduce the bug) and wait for approval, implement on a branch, run checks and an independent review, open a PR, offer a commit-by-commit walkthrough, and give the owner verification steps. Use when the owner says /implement, or asks to build a feature or fix a bug (e.g. "implement issue #12", "add a filter by league", "fix: kick-off times are an hour off").
+argument-hint: "<issue number | path or name of a feature doc | feature description | fix: bug description>"
+---
+
+# /implement — feature or bug, end to end
+
+The owner's request is in the arguments (free text). Follow the phases below **in order**. Phases marked **STOP** end your turn: wait for the owner before continuing. Never skip a STOP because the work "looks obvious".
+
+Throughout, CLAUDE.md's hard rules apply: no production data, no secrets in output, no real football API calls without approval, no deploys.
+
+## Writing for the owner
+- Every question or decision you put to the owner includes **background** (where the thing is used), a **concrete example** (e.g. a realistic match record or API response), the **options with trade-offs**, and your **recommendation**. Explain jargon in plain words. A terse one-line question is not acceptable.
+- Keep status updates short; put the detail where a decision needs it.
+
+## Phase 0 — Work out what to do
+1. Classify the request: **feature** (a GitHub issue, a doc under `docs/`, or a description) or **bug** (a description, an error, failing behavior, or an issue).
+2. Resolve the instructions:
+   - An issue number → `gh issue view <n> --comments`.
+   - A path, or a loose doc name → that file, or search `docs/` (file names and headings).
+   - A description → the description itself. If it's ambiguous enough that two reasonable builds would differ, ask in Phase 2.
+   - Several matches or none → ask the owner which one. Don't guess.
+3. Read:
+   - **Always:** `CLAUDE.md` in full, and the headings of `docs/CODEBASE.md`.
+   - **Feature:** the CODEBASE sections for every area the change touches (plus §8 Authentication and security if it touches routes or users), and the code and tests in those areas.
+   - **Bug:** only the CODEBASE sections that describe the affected behavior, plus the code and tests around it.
+   - **Other docs and ADRs:** only those that are relevant (e.g. `docs/hosting/` for deployment, `docs/backend/database.md` for migrations).
+4. `git fetch` and confirm the starting point: on `main`, clean, and up to date with `origin/main` (`git pull` if it's only behind). If it's on another branch or has uncommitted edits, don't switch or stash: report it in the Phase 2 STOP.
+
+## Phase 1 — Prerequisites
+Work out what this task needs from the owner's machine or accounts **before** writing code, and check what you can:
+- Toolchain: `venv/bin/python --version`, the backend tests run, `node -v`, and `frontend/node_modules` exists.
+- Config: which keys in `backend/.env` and `frontend/.env.local` the task needs, checked **by name only** (e.g. `grep -c '^SECRET_KEY=' backend/.env`), plus value-free checks of what matters, such as whether `DATABASE_URL` points at Supabase (yes/no). Never print values.
+- Services: a local Postgres if the task needs one beyond the SQLite tests, and Docker if it touches the backend image.
+- For a bug: only what's needed to reproduce it.
+
+This phase only **finds** what's missing; fixing it happens with the owner in Phase 2b. In the Phase 2 message, include a short checklist: what's missing, why the task needs it, and which phase needs it.
+
+## Phase 2 — Plan (feature) or reproduce (bug) — **STOP**
+**Feature**: propose a plan:
+- What gets built, file by file (backend routes/services/models/schemas, migration, frontend components/types), mapped to each part of the request.
+- The tests you'll write, especially edge cases (another user's data, API errors, stale vs. fresh sync, time zones).
+- Whether it needs an Alembic migration, and what the owner will have to run in production after merging.
+- The docs that will change (CODEBASE sections, how-to docs, CHANGELOG) and whether an ADR is warranted.
+- Gaps or ambiguities in the request, and any additions you think are needed (say why).
+- Decision questions, in the format under "Writing for the owner".
+
+**Bug**:
+1. Reproduce it first: write a failing test (or the smallest command) that shows the bug, run it, and show it failing.
+2. Explain the root cause, with file:line references.
+3. Propose the fix, and say whether the docs were wrong too.
+
+Then **STOP** and wait for approval. If the owner answers questions without explicitly approving, confirm the final plan before starting.
+
+## Phase 2b — Prerequisites, together with the owner — **STOP**
+Once the decisions are settled, and before any branch or code, go through the prerequisites one at a time. Re-derive the list first: the decisions may have changed it.
+1. **Do the safe local ones yourself and say so**: things that are local, non-destructive and easy to undo (e.g. `pip install -r backend/requirements.txt` into `venv/`, `npm install` in `frontend/`). Nothing destructive without asking.
+2. **Guide the owner through the rest**, one step per message when a step depends on the one before: why it's needed, the exact edit or command, and what they should see afterwards. Edits to `.env` files and anything needing their login are the owner's to do. Suggest commands with the `!` prefix where the tool supports it.
+3. **Verify each prerequisite yourself** once the owner says it's done, with value-free checks (key names, yes/no results, counts), and show the results as a table.
+
+Then **STOP** and wait for the go-ahead. If the task needs nothing from the owner's machine or accounts, say so in one line and continue to Phase 3 without stopping.
+
+## Phase 3 — Implement
+- Create the branch from up-to-date `main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
+- Follow CLAUDE.md's conventions: Pydantic at the boundary, logic in `services/`, `TimeProvider` for time, auth on every per-user route.
+- Before writing a helper, `grep` once for one that already does the job, and use it. If what you need exists only as a private copy elsewhere, move it somewhere shared and use it in both places.
+- Small conventional commits, each passing the checks where practical. Never commit to `main`, never force-push.
+- Update the docs **in the same change** (CLAUDE.md "Every change").
+- If you find the plan was wrong, or the docs contradict the code, stop and ask; don't silently pick one.
+
+## Phase 4 — Verify and review
+1. Run the checks from CLAUDE.md: backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
+2. Run an **independent review** following `.claude/agents/reviewer.md`. In Claude Code, launch it as the `reviewer` subagent. In a tool that can't launch subagents, do the review as a separate pass that strictly follows that file's checklist and output format, and tell the owner it wasn't independent. In the reviewer's prompt, include: the request, the owner's decisions from Phase 2, your design choices that deserve scrutiny, and the assumptions you couldn't verify.
+3. Fix every finding you agree with, each as its own `fix:` commit (or a small group of related fixes). If you disagree with one, don't fix it; explain why in the PR and to the owner. Re-run the checks.
+4. **No unreviewed code leaves the session.** Before **every push** to the PR branch (the first one, then review fixes, walkthrough additions, owner requests):
+   - `git fetch origin main`, and if `main` moved, merge it in (`git merge origin/main`, never rebase). Resolve conflicts (usually `CHANGELOG.md`: keep both lines) and re-run the checks.
+   - Review all commits not reviewed yet, scoped to just those (`git log <last-reviewed>..HEAD`), with the same context as step 2 plus what changed and why.
+   - Commits that touch **authentication, secrets/config, migrations or sync** are reviewed as soon as they're made, before more work is stacked on them.
+   - Tell the owner each time which commits were reviewed and the verdict.
+
+## Phase 5 — Pull request
+`git push -u origin <branch>` and `gh pr create` with a body containing:
+- **What was built**, by area (backend, frontend, migration, docs).
+- **Deviations from the request**, and the owner's decisions.
+- **Review**: the verdict, what was fixed, and anything not fixed with the reason.
+- **Unverified assumptions.**
+- **Checks**: the commands and their results.
+- **Release** — what merging does and what the owner must do after:
+  - **Frontend**: merging to `main` deploys it automatically (Amplify). Say whether this PR changes `frontend/` and so goes live on merge.
+  - **Scheduled job**: changes to `.github/workflows/`, `backend/app/scripts/weekly_query.py`, what it imports (`database.py`, `models.py`), or `backend/requirements.txt` (the job installs it) run against production on GitHub Actions after merge, with no deploy step. Say so.
+  - **Backend**: changes under `backend/` (including `requirements.txt` and `Dockerfile`) need the owner's manual image deploy to **both** Lambdas ([docs/hosting/deploying_latest_backend_docker_container.md](../../../docs/hosting/deploying_latest_backend_docker_container.md)).
+  - **Migration**: if there is one, the owner runs `alembic upgrade head` against production. Say whether it must run before or after the backend deploy (usually before, so new code finds its columns), and whether the frontend going live on merge could call the backend before it's deployed.
+  - Docs, tests and `.claude/` only: no release needed.
+- End with the PR attribution line, if your tool provides one.
+
+## Phase 6 — Hand-off — **STOP**
+Tell the owner, concisely:
+1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Mention CI status (`gh pr checks`) if the repo has CI for PRs.
+2. Offer the **commit-by-commit walkthrough**, and say the verification steps come right after it. If they decline, go straight to "Verification".
+3. Remind them nothing is merged, that merging is theirs, and what the Release section says merging will do.
+
+## Walkthrough (when the owner accepts)
+1. List the commits oldest-first in a table: #, short hash, message, size (`git log --reverse --format='%h %s' main..HEAD` + `git show --stat`). Group them (e.g. "1–4 build, 5–6 review fixes"), and mention files that change more than once.
+2. On each "next", show **one** commit: read its actual diff first (never describe it from memory). Explain what it does and why, with concrete examples, then "Changed later in this PR" if a later commit revises it. End with "Any questions, or "next"?".
+3. Answer questions before moving on. If you notice you said something wrong earlier, correct it explicitly.
+4. After the last commit, list any small gaps you noticed and offer to fix them.
+5. Then move on to **Verification** without waiting to be asked.
+
+## Verification — **STOP**
+Give the owner **how to verify locally**, re-derived from the branch **as it is now** (walkthrough commits change test counts and expected output; never reuse numbers from an earlier message):
+1. The exact commands and the output to expect: the checks (with current test counts), then the manual checks for the task, e.g. "start the backend and frontend, sign in, mark a match watched, refresh, and confirm it stays marked".
+2. The best real-world check (e.g. the local app against a local Postgres), where to look, and what would count as wrong.
+3. Where these commands live in the docs. If a command used during the session isn't documented, add it.
+4. Offer to go through them together, running the safe ones yourself.
+
+Then **STOP** until the owner is satisfied; remind them merging is theirs.
+
+## After merge (when the owner says it's merged)
+- Confirm with `gh pr view <n> --json state`. Then **offer** (and do it only with the owner's yes): `git switch main && git pull`, delete the local branch, and delete the remote branch if it still exists, then `git fetch --prune`.
+- If the PR's Release section needs owner steps (backend deploy, migration), list them in order with the doc links, and offer to check the results afterwards with read-only checks (e.g. the live `/health` endpoint returns 200).
+- Suggest what's next (open issues, follow-ups from this PR), and whether a fresh session is better (usually yes, after a long one).
