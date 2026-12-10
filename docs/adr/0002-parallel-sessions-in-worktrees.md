@@ -8,7 +8,7 @@ The owner runs several `/implement` sessions at once, as in the budget-helper pr
 
 ## Decision
 - Every `/implement` session works in its own git worktree, `.claude/worktrees/<branch>` (gitignored), created by `scripts/worktree.sh new <branch>` from `origin/main`. The main folder stays on `main` and is read-only for git; `/ask` sessions can run there alongside.
-- A worktree shares the main folder's Python `venv/` and local env files through symlinks, and installs its own `frontend/node_modules` (`npm ci`), so a branch that changes frontend packages doesn't affect the others. Agent tests already run on a throwaway SQLite database with `.env` loading off (CLAUDE.md rule 1), so test runs never share state.
+- A worktree shares the main folder's Python `venv/` and local env files through symlinks, and installs its own `frontend/node_modules` (`npm ci`), so a branch that changes frontend packages doesn't affect the others. Agent tests run with `.env` loading off (CLAUDE.md rule 1) on the SQLite file `backend/test_db.sqlite`, recreated each test run and relative to the folder, so each worktree has its own; only two runs in the same folder at once would share it.
 - Before every commit, the session checks it's on its own branch in its own worktree.
 - Only one session runs the dev servers (ports 8000 and 3000) at a time; the backend's CORS allows only port 3000.
 - Branches merge `main` in before each push. Two branches that each add an Alembic migration would leave two heads, so sessions check open PRs before adding one and confirm a single head after merging `main`.

@@ -29,7 +29,7 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 
 ## Git workflow
 - One branch per feature or fix, created from an up-to-date `origin/main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
-- Each branch is worked on in its own git worktree (`scripts/worktree.sh new <branch>` creates `.claude/worktrees/<branch>`), never by switching branches in the main folder, which stays on `main`: several agent sessions may run at once ([ADR-0002](docs/adr/0002-parallel-sessions-in-worktrees.md)). Before every commit, check you're on your own branch in your own worktree. Only one session runs the dev servers (ports 8000 and 3000) at a time.
+- Each branch is worked on in its own git worktree (`scripts/worktree.sh new <branch>` creates `.claude/worktrees/<branch>`), never by switching branches in the main folder, which stays on `main`: several agent sessions may run at once ([ADR-0002](docs/adr/0002-parallel-sessions-in-worktrees.md)). Before every commit, check you're on your own branch in your own worktree. Only one session runs the dev servers (ports 8000 and 3000) at a time. How-to for the owner: [docs/working_with_agents.md](docs/working_with_agents.md).
 - The `/implement` skill (`.claude/skills/implement/SKILL.md`) encodes this workflow: plan approval, review, PR, walkthrough. The `/ask` skill (`.claude/skills/ask/SKILL.md`) answers questions about the code without changing it.
 - Small commits with conventional messages (`feat:`, `fix:`, `docs:`, `chore:`, `test:`). Never commit to `main`.
 - Never force-push, rewrite history or merge. Merging is the owner's.

@@ -25,7 +25,7 @@ What worktrees share and what each has its own:
 | Python `venv/` | ✓ (symlink) | |
 | `backend/.env`, `frontend/.env.local` | ✓ (symlinks) | |
 | `frontend/node_modules` | | ✓ (`npm ci`) |
-| Test database | | ✓ (in-memory SQLite per run) |
+| Test database | | ✓ (`backend/test_db.sqlite`, recreated each test run) |
 | Local Postgres (dev server) | ✓ | |
 | Dev servers, ports 8000 and 3000 | one session at a time | |
 
