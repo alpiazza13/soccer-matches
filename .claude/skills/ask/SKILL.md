@@ -11,7 +11,7 @@ The owner's question is in the arguments (free text). Follow-up questions in the
 ## 1. Read-only, always
 - **Never** edit or create tracked files, commit, switch branches, stash, or create branches.
 - **Allowed**: reading files, `grep`, `git log` / `show` / `blame` / `diff`, `gh issue view` / `gh pr view` / `gh pr diff`.
-- **Commands you may run** to show behavior: the backend tests (`cd backend && DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q [tests/<file>::<test>]`), `npm run lint` and `npx tsc --noEmit` in `frontend/`, and a throwaway script as in section 3. Nothing else: no sync scripts, no migrations, no servers, no calls to the football API, Supabase or AWS.
+- **Commands you may run** to show behavior: the backend tests (`cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q [tests/<file>::<test>]`), `npm run lint` and `npx tsc --noEmit` in `frontend/`, and a throwaway script as in section 3. Nothing else: no sync scripts, no migrations, no servers, no calls to the football API, Supabase or AWS.
 - **No real data.** If the question is about data ("how many matches are in the database?"), say which command or doc would show it and let the owner run it.
 - If the question turns into a change request ("ok, fix that"), don't start it here: offer to open a GitHub issue (`gh issue create`, with the owner's yes) or to switch to `/implement`.
 
@@ -24,7 +24,7 @@ The owner's question is in the arguments (free text). Follow-up questions in the
 ## 3. Showing behavior (read-only runs)
 When seeing it run answers the question better than reading the code (an edge case, "what happens when…"), run it:
 - **An existing test**: run that test file or test and show the relevant output.
-- **A throwaway script** for a case no test covers: write it as `backend/.ask-<random 6 characters>.py`, run it from `backend/`, and delete it **in the same command**: `DATABASE_URL=sqlite:// SECRET_KEY=dummy ../venv/bin/python .ask-xxxxxx.py; rm .ask-xxxxxx.py`. Both variables are required, not optional: importing anything under `app` loads `backend/.env` for every variable not already set, so without them the script would use the configured database and the real key. Afterwards check that `git status --short` shows nothing of yours left behind. Use **made-up input only**, mocks instead of real API clients, and never read `.env`.
+- **A throwaway script** for a case no test covers: write it as `backend/.ask-<random 6 characters>.py`, run it from `backend/`, and delete it **in the same command**: `PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=dummy ../venv/bin/python .ask-xxxxxx.py; rm .ask-xxxxxx.py`. All three variables are required, not optional: importing anything under `app` loads `backend/.env` for every variable not already set, so without them the script would use the configured database, the real football API token and the real key. Afterwards check that `git status --short` shows nothing of yours left behind. Use **made-up input only**, mocks instead of real API clients, and never read `.env`.
 - Say what you ran and why before showing the result.
 
 ## 4. Answer

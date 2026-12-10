@@ -18,8 +18,8 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 ### 1. Secrets and production (blocking)
 - No secret values in tracked files, code, tests, docs or commit messages: database URLs with passwords, `SECRET_KEY`, the football API token, AWS keys. New settings have a placeholder in `backend/.env.example`.
 - `.env` files, `*.db` and `*.sqlite` remain gitignored.
-- Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route.
-- Changes to `.github/workflows/` or `weekly_query.py` and its imports run against production after merge; the PR's Release section says so.
+- Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route (run without CLAUDE.md's test variables, that would reach the configured database).
+- Changes to `.github/workflows/`, `weekly_query.py` and its imports, or `backend/requirements.txt` run against production after merge; the PR's Release section says so.
 - No logging of passwords, tokens or JWTs.
 
 ### 2. Security (blocking)
