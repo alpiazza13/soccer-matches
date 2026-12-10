@@ -2,7 +2,7 @@
 # Parallel agent sessions: one git worktree per branch (docs/adr/0002-parallel-sessions-in-worktrees.md).
 #
 #   scripts/worktree.sh new <branch>      create .claude/worktrees/<branch> on a new branch from origin/main
-#   scripts/worktree.sh remove <branch>   remove it and delete the local branch (refuses if it has unmerged work)
+#   scripts/worktree.sh remove <branch>   remove it and delete the local branch (never deletes commits that exist only locally)
 #   scripts/worktree.sh list              show worktrees
 #
 # Run from the main folder (the repo root that stays on main), never from inside a worktree.
@@ -11,7 +11,7 @@ set -euo pipefail
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 main_root="$(git rev-parse --show-toplevel)"
-if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]; then
+if [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
   echo "error: run this from the main folder, not from inside a worktree" >&2
   exit 1
 fi

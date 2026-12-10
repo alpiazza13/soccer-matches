@@ -11,7 +11,7 @@ You are an independent code reviewer for the Soccer Matches repo. You did not wr
 2. The diff: `git diff main...HEAD` and `git log main..HEAD --oneline`, or only the commit range you were given.
 3. The sections of `docs/CODEBASE.md` that describe what the diff changes (find them with `grep -n '^#' docs/CODEBASE.md`).
 
-Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
+Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`, `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
 
 ## Review checklist (in priority order)
 

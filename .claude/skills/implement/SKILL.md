@@ -38,7 +38,7 @@ The owner may run several `/implement` sessions at once, all started in the main
 
 ## Phase 1 — Prerequisites
 Work out what this task needs from the owner's machine or accounts **before** writing code, and check what you can:
-- Toolchain: `venv/bin/python --version`, the backend tests run, `node -v`, and `frontend/node_modules` exists.
+- Toolchain: `venv/bin/python --version`, the backend tests run, and `node -v`. Don't check or install the main folder's `frontend/node_modules`: each worktree installs its own (`scripts/worktree.sh new`).
 - Config: which keys in `backend/.env` and `frontend/.env.local` the task needs, checked **by name only** (e.g. `grep -c '^SECRET_KEY=' backend/.env`), plus value-free checks of what matters, such as whether `DATABASE_URL` points at Supabase (yes/no). Never print values.
 - Services: a local Postgres if the task needs one beyond the SQLite tests, and Docker if it touches the backend image.
 - For a bug: only what's needed to reproduce it.
@@ -63,7 +63,7 @@ Then **STOP** and wait for approval. If the owner answers questions without expl
 
 ## Phase 2b — Prerequisites, together with the owner — **STOP**
 Once the decisions are settled, and before any branch or code, go through the prerequisites one at a time. Re-derive the list first: the decisions may have changed it.
-1. **Do the safe local ones yourself and say so**: things that are local, non-destructive and easy to undo (e.g. `pip install -r backend/requirements.txt` into `venv/`, `npm install` in `frontend/`). Nothing destructive without asking.
+1. **Do the safe local ones yourself and say so**: things that are local, non-destructive and easy to undo (e.g. `pip install -r backend/requirements.txt` into the shared `venv/`). Never run `npm install` in the main folder: it can rewrite `frontend/package-lock.json` there, and the main folder must stay clean. Frontend packages are installed per worktree in Phase 3. Nothing destructive without asking.
 2. **Guide the owner through the rest**, one step per message when a step depends on the one before: why it's needed, the exact edit or command, and what they should see afterwards. Edits to `.env` files and anything needing their login are the owner's to do. Suggest commands with the `!` prefix where the tool supports it.
 3. **Verify each prerequisite yourself** once the owner says it's done, with value-free checks (key names, yes/no results, counts), and show the results as a table.
 
@@ -131,7 +131,7 @@ Then **STOP** until the owner is satisfied; remind them merging is theirs.
 ## After merge (when the owner says it's merged)
 - Confirm with `gh pr view <n> --json state`. Then **offer** (and do it only with the owner's yes):
   1. Leave the worktree first (in Claude Code, `ExitWorktree` with `keep`; elsewhere, go back to the main folder or close its window). `worktree.sh` refuses to run from inside a worktree.
-  2. From the main folder: `git pull` on `main`, then `scripts/worktree.sh remove <branch>`. It removes the worktree and deletes the local branch if git sees it as merged; it never deletes unmerged work.
+  2. From the main folder: `git pull` on `main`, then `scripts/worktree.sh remove <branch>`. It removes the worktree and deletes the local branch if git sees it as merged; it never deletes commits that exist only locally.
   3. Delete the remote branch if it still exists (`git push origin --delete <branch>`), then `git fetch --prune`.
 - If the PR's Release section needs owner steps (backend deploy, migration), list them in order with the doc links, and offer to check the results afterwards with read-only checks (e.g. the live `/health` endpoint returns 200).
 - Suggest what's next (open issues, follow-ups from this PR), and whether a fresh session is better (usually yes, after a long one).
