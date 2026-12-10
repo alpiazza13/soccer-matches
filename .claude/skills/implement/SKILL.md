@@ -10,6 +10,14 @@ The owner's request is in the arguments (free text). Follow the phases below **i
 
 Throughout, CLAUDE.md's hard rules apply: no production data, no secrets in output, no real football API calls without approval, no deploys.
 
+## Parallel sessions (always on)
+The owner may run several `/implement` sessions at once, all started in the main folder ([ADR-0002](../../../docs/adr/0002-parallel-sessions-in-worktrees.md)). So every session follows these rules, even when it looks like the only one:
+- **The main folder stays on `main`.** Phases 0–2b run there, read-only for git: `git fetch` and `git pull` on `main` are fine; never `git switch`, commit, stash, or leave edits there. Code work happens only in this session's own worktree, created in Phase 3.
+- **Every commit lands on this session's branch.** Before each commit, check `git branch --show-current` prints this session's branch and that the working folder is its worktree (`git rev-parse --show-toplevel`). If either is wrong, stop: don't commit, and don't move the changes yourself; tell the owner. This check matters most in tools that can drift back to the main folder.
+- **The dev servers run in one session at a time.** The backend uses port 8000, and the frontend port 3000, which is the only origin the backend's CORS allows. Before starting one, check the port (`lsof -nP -iTCP:3000 -sTCP:LISTEN`, same for 8000; then `lsof -p <pid> -a -d cwd` shows which folder runs it). If another session holds it, tell the owner which worktree; never stop another session's server. Worktrees share the main folder's `backend/.env`, so their dev servers also share the local database.
+- **Migrations chain.** Alembic migrations point at the previous one (`down_revision`), so two branches that each add one create two "heads" once both merge. Before adding a migration, check open PRs for others (`gh pr list`, then `gh pr diff <n> --name-only | grep alembic/versions`) and say in the PR if one exists. After every merge of `main` into the branch, `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root (it reads only the files, no database) must show exactly one head; if it shows two, stop and ask the owner.
+- **Shared numbers.** Before creating an ADR, check the highest number on `origin/main` **and** in open PRs, and say in the PR if another open PR uses the next one.
+
 ## Writing for the owner
 - Every question or decision you put to the owner includes **background** (where the thing is used), a **concrete example** (e.g. a realistic match record or API response), the **options with trade-offs**, and your **recommendation**. Explain jargon in plain words. A terse one-line question is not acceptable.
 - Keep status updates short; put the detail where a decision needs it.
@@ -26,7 +34,7 @@ Throughout, CLAUDE.md's hard rules apply: no production data, no secrets in outp
    - **Feature:** the CODEBASE sections for every area the change touches (plus §8 Authentication and security if it touches routes or users), and the code and tests in those areas.
    - **Bug:** only the CODEBASE sections that describe the affected behavior, plus the code and tests around it.
    - **Other docs and ADRs:** only those that are relevant (e.g. `docs/hosting/` for deployment, `docs/backend/database.md` for migrations).
-4. `git fetch` and confirm the starting point: on `main`, clean, and up to date with `origin/main` (`git pull` if it's only behind). If it's on another branch or has uncommitted edits, don't switch or stash: report it in the Phase 2 STOP.
+4. `git fetch` and confirm the starting point: the main folder is on `main`, clean, and up to date with `origin/main` (`git pull` if it's only behind). If it's on another branch or has uncommitted edits, don't switch or stash: another session may be using it. Report it in the Phase 2 STOP; the work itself starts from `origin/main` in a worktree either way.
 
 ## Phase 1 — Prerequisites
 Work out what this task needs from the owner's machine or accounts **before** writing code, and check what you can:
@@ -62,7 +70,11 @@ Once the decisions are settled, and before any branch or code, go through the pr
 Then **STOP** and wait for the go-ahead. If the task needs nothing from the owner's machine or accounts, say so in one line and continue to Phase 3 without stopping.
 
 ## Phase 3 — Implement
-- Create the branch from up-to-date `main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
+- Create this session's worktree and move into it. Pick the branch name: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>` (lowercase; not used by an existing branch or open PR). Then:
+  1. From the main folder, run `scripts/worktree.sh new <branch>`. It creates `.claude/worktrees/<branch>` on a new branch from `origin/main`, links the shared `venv/` and the local env files, and installs the frontend packages. Show the owner its summary.
+  2. Move into it, using its absolute path. In Claude Code, use the `EnterWorktree` tool with that path. In VS Code, the owner opens that folder in its own window and the session continues there. In a terminal agent, `cd` into it. From here every command runs there; never go back to the main folder to work.
+  3. If the tool already isolates this session (a session started with `claude -w`, a VS Code background agent in its own worktree, Copilot's cloud agent), skip both steps and create the branch where you are with `git switch -c <branch>`. A `claude -w` worktree has no `venv/` link or frontend packages: tell the owner, and run the checks with the main folder's venv (`<main folder>/venv/bin/python`) and `npm ci` in `frontend/`.
+  - If `worktree.sh new` fails partway, show the error, then clean up what it made (`scripts/worktree.sh remove <branch>`, or `git worktree remove` if the folder is half-made) before retrying.
 - Follow CLAUDE.md's conventions: Pydantic at the boundary, logic in `services/`, `TimeProvider` for time, auth on every per-user route.
 - Before writing a helper, `grep` once for one that already does the job, and use it. If what you need exists only as a private copy elsewhere, move it somewhere shared and use it in both places.
 - Small conventional commits, each passing the checks where practical. Never commit to `main`, never force-push.
@@ -74,7 +86,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 2. Run an **independent review** following `.claude/agents/reviewer.md`. In Claude Code, launch it as the `reviewer` subagent. In a tool that can't launch subagents, do the review as a separate pass that strictly follows that file's checklist and output format, and tell the owner it wasn't independent. In the reviewer's prompt, include: the request, the owner's decisions from Phase 2, your design choices that deserve scrutiny, and the assumptions you couldn't verify.
 3. Fix every finding you agree with, each as its own `fix:` commit (or a small group of related fixes). If you disagree with one, don't fix it; explain why in the PR and to the owner. Re-run the checks.
 4. **No unreviewed code leaves the session.** Before **every push** to the PR branch (the first one, then review fixes, walkthrough additions, owner requests):
-   - `git fetch origin main`, and if `main` moved, merge it in (`git merge origin/main`, never rebase). Resolve conflicts (usually `CHANGELOG.md`: keep both lines) and re-run the checks.
+   - `git fetch origin main`, and if `main` moved, merge it in (`git merge origin/main`, never rebase). Resolve conflicts (usually `CHANGELOG.md`: keep both lines), check there's one Alembic head (see Parallel sessions), and re-run the checks. The merge commit goes through the reviewer like any other.
    - Review all commits not reviewed yet, scoped to just those (`git log <last-reviewed>..HEAD`), with the same context as step 2 plus what changed and why.
    - Commits that touch **authentication, secrets/config, migrations or sync** are reviewed as soon as they're made, before more work is stacked on them.
    - Tell the owner each time which commits were reviewed and the verdict.
@@ -109,7 +121,7 @@ Tell the owner, concisely:
 
 ## Verification — **STOP**
 Give the owner **how to verify locally**, re-derived from the branch **as it is now** (walkthrough commits change test counts and expected output; never reuse numbers from an earlier message):
-1. The exact commands and the output to expect: the checks (with current test counts), then the manual checks for the task, e.g. "start the backend and frontend, sign in, mark a match watched, refresh, and confirm it stays marked".
+1. The exact commands and the output to expect, starting with `cd <main folder>/.claude/worktrees/<branch>` (the owner checks the branch in its worktree; `git switch` in the main folder would disturb other sessions): the checks (with current test counts), then the manual checks for the task, e.g. "start the backend and frontend, sign in, mark a match watched, refresh, and confirm it stays marked". The dev servers run in one place at a time (see Parallel sessions).
 2. The best real-world check (e.g. the local app against a local Postgres), where to look, and what would count as wrong.
 3. Where these commands live in the docs. If a command used during the session isn't documented, add it.
 4. Offer to go through them together, running the safe ones yourself.
@@ -117,6 +129,9 @@ Give the owner **how to verify locally**, re-derived from the branch **as it is 
 Then **STOP** until the owner is satisfied; remind them merging is theirs.
 
 ## After merge (when the owner says it's merged)
-- Confirm with `gh pr view <n> --json state`. Then **offer** (and do it only with the owner's yes): `git switch main && git pull`, delete the local branch, and delete the remote branch if it still exists, then `git fetch --prune`.
+- Confirm with `gh pr view <n> --json state`. Then **offer** (and do it only with the owner's yes):
+  1. Leave the worktree first (in Claude Code, `ExitWorktree` with `keep`; elsewhere, go back to the main folder or close its window). `worktree.sh` refuses to run from inside a worktree.
+  2. From the main folder: `git pull` on `main`, then `scripts/worktree.sh remove <branch>`. It removes the worktree and deletes the local branch if git sees it as merged; it never deletes unmerged work.
+  3. Delete the remote branch if it still exists (`git push origin --delete <branch>`), then `git fetch --prune`.
 - If the PR's Release section needs owner steps (backend deploy, migration), list them in order with the doc links, and offer to check the results afterwards with read-only checks (e.g. the live `/health` endpoint returns 200).
 - Suggest what's next (open issues, follow-ups from this PR), and whether a fresh session is better (usually yes, after a long one).

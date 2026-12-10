@@ -13,7 +13,7 @@ Soccer Matches ("Matches Queue") is a FastAPI + SQLAlchemy backend (`backend/`),
 6. **Schema changes need an Alembic migration** in `alembic/versions/`, with a working `downgrade()`. The owner applies it to production.
 
 ## Commands
-Run from the repo root unless noted. The Python virtualenv is `venv/` at the root.
+Run from the repo root (the main folder or a worktree) unless noted. The Python virtualenv is `venv/` at the root; in a worktree it's a link to the main folder's.
 - Backend tests: `cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q` (one file: add `tests/test_main.py`). The variables turn off `backend/.env` loading entirely, so no real token or database can be used, and the command also works on a fresh clone.
 - Frontend lint: `cd frontend && npm run lint`. **It reports 4 errors already on `main`.** Don't add new ones; fixing those 4 is a separate task.
 - Frontend types: `cd frontend && npx tsc --noEmit`.
@@ -28,7 +28,8 @@ Run from the repo root unless noted. The Python virtualenv is `venv/` at the roo
 - Nothing is pushed unreviewed. Before every push, an independent review runs over the unreviewed commits, following `.claude/agents/reviewer.md`.
 
 ## Git workflow
-- One branch per feature or fix, created from an up-to-date `main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
+- One branch per feature or fix, created from an up-to-date `origin/main`: `feature-<short-name>`, `fix-<short-name>` or `chore-<short-name>`.
+- Each branch is worked on in its own git worktree (`scripts/worktree.sh new <branch>` creates `.claude/worktrees/<branch>`), never by switching branches in the main folder, which stays on `main`: several agent sessions may run at once ([ADR-0002](docs/adr/0002-parallel-sessions-in-worktrees.md)). Before every commit, check you're on your own branch in your own worktree. Only one session runs the dev servers (ports 8000 and 3000) at a time.
 - The `/implement` skill (`.claude/skills/implement/SKILL.md`) encodes this workflow: plan approval, review, PR, walkthrough. The `/ask` skill (`.claude/skills/ask/SKILL.md`) answers questions about the code without changing it.
 - Small commits with conventional messages (`feat:`, `fix:`, `docs:`, `chore:`, `test:`). Never commit to `main`.
 - Never force-push, rewrite history or merge. Merging is the owner's.
