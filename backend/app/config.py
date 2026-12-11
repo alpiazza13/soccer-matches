@@ -8,6 +8,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # sync_db settings
@@ -44,6 +45,12 @@ class Settings(BaseSettings):
     # From the environment, a JSON list: CORS_ORIGINS='["https://example.com"]'
     cors_origins: list[str] = DEFAULT_CORS_ORIGINS
     access_token_expire_minutes: int = 60 * 24  # 24 hours
+    # Brute-force protection on POST /token (ADR-0008): this many failed sign-ins for one
+    # email within the window, and further attempts get 429 until the oldest ages out.
+    login_max_failures: int = Field(default=5, ge=1)
+    # At most a day: failed attempts are deleted after one day, so a longer window
+    # would count fewer failures than it says.
+    login_window_minutes: int = Field(default=15, ge=1, le=60 * 24)
 
     @property
     def use_lambda_for_sync(self) -> bool:
