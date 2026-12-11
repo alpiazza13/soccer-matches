@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Generates frontend/types/api.ts from the backend's OpenAPI schema (issue #13).
+#
+#   sh scripts/gen-api-types.sh       (or, from frontend/: npm run gen:api)
+#
+# Run it after any change to a route or a schema, and commit frontend/types/api.ts: CI regenerates
+# it and fails if the committed file differs. It imports the app with .env loading off, a throwaway
+# SQLite URL and a dummy signing key, so it starts no server and reaches no database or API.
+# Python: $PYTHON if set, else the repo's venv/, else python3 (CI sets up its own).
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "${PYTHON:-}" ]; then
+  python="$PYTHON"
+elif [ -x "$root/venv/bin/python" ]; then
+  python="$root/venv/bin/python"
+else
+  python=python3
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+(
+  cd "$root/backend"
+  PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only \
+    "$python" -c 'import json, sys; from app.main import app; json.dump(app.openapi(), sys.stdout, indent=2)' \
+    > "$tmp/openapi.json"
+)
+
+cd "$root/frontend"
+npx --no-install openapi-typescript "$tmp/openapi.json" --output types/api.ts
