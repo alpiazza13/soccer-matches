@@ -14,10 +14,14 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 Always keep the three variables at the start. Without them, a plain `pytest` loads `backend/.env`, and any test that skips the fixtures would use the database configured there.
 
 ## 2. Run the server
-The server uses `backend/.env` on purpose. First check that `DATABASE_URL` doesn't point at Supabase, without printing it (the answer should be `0`):
+The server uses `backend/.env` on purpose, but a `DATABASE_URL` already set in your shell (e.g. exported in `~/.zshrc`) overrides the file. First check both, without printing the value:
 ```
-grep -c '^DATABASE_URL=.*supabase' backend/.env
+grep -ciE '^\s*(export\s+)?DATABASE_URL=.*supabase' backend/.env
+[ -n "$DATABASE_URL" ] && echo "DATABASE_URL set in the shell: yes" || echo "DATABASE_URL set in the shell: no"
 ```
+The first should print `0` and the second `no`. If the shell has one, run `unset DATABASE_URL` in that terminal first.
+
+
 Then start it:
 ```
 cd backend && ../venv/bin/uvicorn app.main:app --reload

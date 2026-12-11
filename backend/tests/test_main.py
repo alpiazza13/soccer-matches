@@ -43,10 +43,6 @@ class TestRootEndpoint:
         assert data["message"] == "Soccer Match Tracker API"
         assert data["version"] == "1.0.0"
         assert data["docs"] == "/docs"
-
-    def test_root_endpoint_does_not_list_routes(self, client: TestClient):
-        """The reply points to /docs instead of a hand-written route list that goes stale."""
-        data = client.get("/").json()
         assert "endpoints" not in data
 
     def test_docs_link_resolves(self, client: TestClient):
