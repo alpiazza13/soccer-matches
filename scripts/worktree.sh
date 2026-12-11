@@ -59,7 +59,7 @@ case "$cmd" in
     [ -n "$branch" ] || usage
     path="$main_root/.claude/worktrees/$branch"
     [ -d "$path" ] || { echo "error: no worktree at $path" >&2; exit 1; }
-    if [ -n "$(git -C "$path" status --porcelain --untracked-files=normal | grep -vE '^\?\? (venv|backend/\.env|frontend/\.env\.local)$' || true)" ]; then
+    if [ -n "$(git -C "$path" status --porcelain --untracked-files=normal | grep -vE '^\?\? (venv|backend/\.env|frontend/\.env\.local|\.claude/settings\.local\.json)$' || true)" ]; then
       echo "error: $path has uncommitted changes; commit or discard them first" >&2
       exit 1
     fi
