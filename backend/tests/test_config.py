@@ -108,7 +108,7 @@ def test_defaults(clean_env):
     assert settings.use_lambda_for_sync is False
     assert settings.lambda_function_name == "soccer-match-tracker-sync-worker"
     assert settings.cors_origins == DEFAULT_CORS_ORIGINS
-    assert settings.access_token_expire_minutes == 60 * 24 * 7
+    assert settings.access_token_expire_minutes == 60 * 24
 
 
 @pytest.mark.parametrize("env, expected", [("production", True), ("Production", True), ("local", False), ("development", False)])
