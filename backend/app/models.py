@@ -3,6 +3,12 @@ from sqlalchemy.orm import relationship, mapped_column, Mapped
 from datetime import datetime, timezone
 from app.database import Base
 
+
+def utc_now() -> datetime:
+    """Current UTC time. Column defaults pass this function itself, so it runs on every write."""
+    return datetime.now(timezone.utc)
+
+
 class Team(Base):
     __tablename__ = "teams"
 
@@ -37,7 +43,7 @@ class Match(Base):
     home_team = relationship("Team", foreign_keys=[home_team_id], back_populates="matches_as_home")
     away_team = relationship("Team", foreign_keys=[away_team_id], back_populates="matches_as_away")
 
-    created_at = Column(DateTime, default=datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=utc_now)
 
 class Competition(Base):
     __tablename__ = "competitions"
@@ -72,7 +78,7 @@ class UserMatch(Base):
     
     is_done: Mapped[bool] = mapped_column(default=False)
     notes = Column(String, nullable=True) # Optional: for future 'take notes' feature
-    last_updated = Column(DateTime, default=datetime.now(timezone.utc), onupdate=datetime.now(timezone.utc))
+    last_updated = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     user = relationship("User", back_populates="user_matches")
     match = relationship("Match", back_populates="user_matches")
