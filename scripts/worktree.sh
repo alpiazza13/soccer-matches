@@ -10,6 +10,34 @@ set -euo pipefail
 
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
+# Warn about what a Docker Compose stack run in the worktree left behind (docker-compose.yml names
+# the stack after its folder, so after the branch): containers, the database volume, ~2 GB of images.
+# Only a warning: it holds made-up data, and deleting it is the owner's choice. Silent without Docker.
+compose_leftovers() {
+  local project="$1" label containers volumes images
+  command -v docker >/dev/null 2>&1 || return 0
+  if ! docker info >/dev/null 2>&1; then
+    echo "note: Docker isn't running, so leftovers of a Compose stack named $project weren't checked."
+    return 0
+  fi
+  label="label=com.docker.compose.project=$project"
+  containers="$(docker ps -aq --filter "$label" | wc -l | tr -d ' ')"
+  volumes="$(docker volume ls -q --filter "$label" | tr '\n' ' ' | sed 's/ $//')"
+  images="$(docker images --filter "$label" --format '{{.Repository}}' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+  [ "$containers" = 0 ] && [ -z "$volumes" ] && [ -z "$images" ] && return 0
+  echo
+  echo "warning: the worktree's Docker Compose stack is still there: $containers container(s); volume: ${volumes:-none}; images: ${images:-none}"
+  if [ "$containers" != 0 ]; then
+    # Works without the folder: Compose finds everything by its project label.
+    echo "Remove it with: docker compose -p $project down -v --rmi local"
+  else
+    # Without containers, `down` finds nothing to remove; name them instead.
+    [ -n "$volumes" ] && echo "Remove the volume with: docker volume rm $volumes"
+    [ -n "$images" ] && echo "Remove the images with: docker rmi $images"
+  fi
+  return 0
+}
+
 main_root="$(git rev-parse --show-toplevel)"
 if [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
   echo "error: run this from the main folder, not from inside a worktree" >&2
@@ -78,6 +106,7 @@ case "$cmd" in
       echo "If its PR is merged (gh pr view $branch --json state), delete it with: git branch -D $branch"
     fi
     git worktree prune
+    compose_leftovers "$branch"
     ;;
   list)
     git worktree list
