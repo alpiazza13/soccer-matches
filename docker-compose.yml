@@ -3,6 +3,8 @@
 # How-to, and what to do when the ports are taken: docs/backend/local_testing.md.
 #
 # Safety (CLAUDE.md rule 1):
+# - Ports are published on 127.0.0.1 only: the database password is `postgres`, so it must
+#   not be reachable from the rest of the network.
 # - Every setting is written here. backend/.env and frontend/.env.local are never mounted or
 #   sent to Docker (only backend/app, alembic/ and the frontend's source files are mounted;
 #   the Dockerfile.dev.dockerignore files limit the builds to the dependency lists).
@@ -13,14 +15,15 @@
 # Parallel sessions (ADR-0002): there's no fixed project name on purpose. Compose names the
 # stack after the folder it runs from, so each worktree gets its own stack and its own database
 # volume, and a second stack fails to start because the ports (5434, 8000, 3000) are taken.
-# It can never take over another worktree's running stack. `docker compose ls` shows which
+# It can never take over another worktree's running stack. Don't set COMPOSE_PROJECT_NAME
+# (in the shell or a root .env): it would bring the shared name back. `docker compose ls` shows which
 # folder runs it.
 
 x-backend: &backend
   build:
     context: ./backend
     dockerfile: Dockerfile.dev
-  environment:
+  environment: &backend-env
     PYTHON_DOTENV_DISABLED: "1"
     DATABASE_URL: postgresql://postgres:postgres@db:5432/matches
     SECRET_KEY: compose-dev-only
@@ -36,7 +39,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: matches
     ports:
-      - "5434:5432"  # 5432 and 5433 are often taken: a Homebrew Postgres, the test-postgres container
+      - "127.0.0.1:5434:5432"  # 5432 and 5433 are often taken: a Homebrew Postgres, the test-postgres container
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -68,14 +71,11 @@ services:
   backend:
     <<: *backend
     environment:
-      PYTHON_DOTENV_DISABLED: "1"
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/matches
-      SECRET_KEY: compose-dev-only
-      ENV: local
+      <<: *backend-env
       FOOTBALL_DATA_API_TOKEN: ${FOOTBALL_DATA_API_TOKEN:-}
     command: ["uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -88,7 +88,7 @@ services:
       NEXT_PUBLIC_API_URL: http://localhost:8000  # called by your browser, so the host's port
     command: ["npx", "next", "dev", "--hostname", "0.0.0.0", "--port", "3000"]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     # The source only: mounting all of frontend/ would bring in .env.local and the Mac's
     # node_modules. A new top-level folder or config file in frontend/ needs a line here.
     volumes:

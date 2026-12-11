@@ -17,7 +17,7 @@ Then open http://localhost:3000, create an account (any email: the database is l
 | `backend` | `uvicorn --reload` on port 8000, with `backend/app` mounted: edits reload it. |
 | `frontend` | `next dev` on port 3000, with the source folders mounted: edits show up. |
 
-**What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, `SECRET_KEY=compose-dev-only`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
+**What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, `SECRET_KEY=compose-dev-only`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. The ports are published on `127.0.0.1` only, so nothing else on your network can reach the database (password `postgres`) or the API. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
 
 **Refresh Data.** With no football token, pressing it records a `FAILED` sync (the red "Last sync failed" under the button) and calls nothing; the route itself still answers "synced successfully" (CODEBASE §3). `FOOTBALL_DATA_API_TOKEN` is taken from your shell if set there: then the button calls the real API (free tier, 10 requests a minute; CLAUDE.md rule 3).
 
@@ -39,9 +39,9 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 
 **One stack at a time.** The stack holds ports 5434, 8000 and 3000, the last two the same as the dev servers in §2, so only one worktree (or the main folder) runs it at a time ([working_with_agents.md](../working_with_agents.md#parallel-sessions)). Compose names each stack after its folder, so each worktree has its own containers and its own database volume, and a second one can't start:
 ```
-Error response from daemon: ... Bind for 0.0.0.0:5434 failed: port is already allocated
+Error response from daemon: ... Bind for 127.0.0.1:5434 failed: port is already allocated
 ```
-`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Each worktree's volume stays until `docker compose down -v`: run it before `scripts/worktree.sh remove`. `docker volume ls` lists leftovers (`<folder>_pgdata`).
+`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's volume stays until `docker compose down -v`: run it before `scripts/worktree.sh remove`. `docker volume ls` lists leftovers (`<folder>_pgdata`).
 
 ## 1. Run the test suite
 The tests use a throwaway SQLite database and mock the football API, so they never touch Supabase or use your API token:
