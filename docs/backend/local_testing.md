@@ -36,6 +36,13 @@ curl http://127.0.0.1:8001/    # in another terminal
 ```
 Routes that read the database fail here (the in-memory database has no tables), and it isn't meant for the frontend, which calls the backend at `NEXT_PUBLIC_API_URL` (port 8000 when developing locally).
 
+### Check CORS
+With the server running (port 8000, or 8001 as above), send the preflight a browser sends before an authenticated request:
+```
+curl -si -X OPTIONS http://127.0.0.1:8000/matches -H 'Origin: http://localhost:3000' -H 'Access-Control-Request-Method: GET' | grep -i 'HTTP/\|allow-origin'
+```
+Expect `HTTP/1.1 200 OK` and `access-control-allow-origin: http://localhost:3000`. With `Origin: https://evil.example` instead, expect `400` and no `allow-origin` line. The allowed origins are the `cors_origins` setting (CODEBASE §12).
+
 ## 3. Run a sync with `sync_db`
 `sync_db` writes to the database in `backend/.env` and calls the real football-data.org API with your token (free tier: 10 requests a minute). Point `backend/.env` at your local database first; running it against Supabase is for the owner only.
 ```
@@ -47,3 +54,18 @@ psql matches_db
 # Inside the prompt, run: SELECT * FROM matches LIMIT 5;
 # To exit: \q
 ```
+
+## 4. Check scripts that read `backend/.env` from the repo root
+Both use the database in `backend/.env` (check it isn't Supabase first, as in section 2) and only read from it.
+
+The scheduled job's script, run the way GitHub Actions runs it:
+```
+venv/bin/python backend/app/scripts/weekly_query.py
+```
+Expect `--- WEEKLY DATABASE SUMMARY ---` and your local counts.
+
+Alembic's current migration version:
+```
+venv/bin/alembic current
+```
+Expect a revision id. `DATABASE_URL is not set` means neither the shell nor `backend/.env` sets it. `Can't locate revision identified by '…'` means the database is stamped with a migration this repo no longer has (e.g. from before the history reset in commit 08b58cb); fixing that (`alembic stamp`) changes the database, so it's the owner's call.
