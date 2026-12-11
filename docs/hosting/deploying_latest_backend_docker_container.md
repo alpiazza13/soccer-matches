@@ -1,4 +1,4 @@
-Deploy from the main repo folder (not a `.claude/worktrees/` worktree), on `main`, after `git pull`, with `git status backend` showing nothing to commit: the image is built from whatever code is in `backend/` where you run it, uncommitted and untracked files included, so production should match what's merged. Run every step in the same terminal window.
+Deploy from the main repo folder (not a `.claude/worktrees/` worktree), on `main`, after `git pull`. Then, from the repo root (inside `backend/` it checks the wrong path and always looks clean), check that `git status backend` shows nothing to commit: the image is built from whatever code is in `backend/` where you run it, uncommitted and untracked files included, so production should match what's merged. Run every step in the same terminal window.
 
 0. **Look up your AWS account ID** (the commands below use it). This only reads which account your AWS CLI is signed in to; it changes nothing:
     
