@@ -4,7 +4,8 @@ from sqlalchemy.dialects import postgresql
 from unittest.mock import MagicMock
 from datetime import datetime, timedelta
 from app.scripts.sync_db import get_sync_start_date, upsert_competition, upsert_team, upsert_match
-from app.models import Match
+from app.models import Competition, Match, Team
+from app.schemas import ScoreSchema, ScoreValues
 from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.scripts import sync_db
 
@@ -283,8 +284,6 @@ def test_perform_sync_updates_status_on_failure(monkeypatch, mock_db):
 
 # Real upserts against the test database (SQLite or Postgres: both accept ON CONFLICT ... DO UPDATE).
 # The tests above only check the statement; these run it.
-from app.models import Competition, Team
-from app.schemas import ScoreSchema, ScoreValues
 
 
 def _upsert_all(db, match):
