@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, TriangleAlert } from 'lucide-react';
+import { api, authHeader } from '../lib/api';
 
 interface RefreshButtonProps {
   onSyncComplete: () => void;
@@ -61,19 +62,18 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
 
     setIsSyncing(true);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/matches/sync`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data, error, response } = await api.POST('/api/matches/sync', { headers: authHeader(token) });
 
-      const data = await res.json();
-
-      if (res.ok) {
+      if (response.ok && data) {
         // This will display "Database synced successfully"  OR "Data is already fresh..." from your backend logic
         alert(data.message); 
         onSyncComplete();
-      } else if (res.status === 429) {
+      } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
+      } else if (response.ok || !(error && typeof error === 'object')) {
+        // No JSON body (empty, or e.g. a gateway's HTML error page): res.json() used to throw here, which
+        // showed "Connection error". Other JSON errors stay silent, as before.
+        alert("Connection error");
       }
 
     } catch (error) {

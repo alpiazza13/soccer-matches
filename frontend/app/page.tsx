@@ -4,14 +4,9 @@ import { useEffect, useState, useCallback } from 'react';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
-import { Match } from '../types/matches';
+import { Match, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
-
-interface SyncStatus {
-  last_run_at: string | null;
-  is_fresh: boolean;
-  status?: string | null; // IN_PROGRESS, SUCCESS, PARTIAL or FAILED; absent from a backend older than #7
-}
+import { api, authHeader, errorDetail } from '../lib/api';
 
 export default function Home() {
   const { token, logout, hideScores, setHideScores } = useUser();
@@ -30,17 +25,16 @@ export default function Home() {
       setIsLoadingMore(true);
     }
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/matches?limit=${LIMIT}&offset=${currentOffset}&hide_done=${hideDone}`,
-        { headers: { 'Authorization': `Bearer ${token}` } }
-      );
+      const { data: newData, error, response } = await api.GET('/matches', {
+        params: { query: { limit: LIMIT, offset: currentOffset, hide_done: hideDone } },
+        headers: authHeader(token),
+      });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => null);
-        throw new Error(errorData?.detail || `Request failed with status ${res.status}`);
+      if (!response.ok) {
+        const detail = errorDetail(error);
+        throw new Error(typeof detail === 'string' ? detail : `Request failed with status ${response.status}`);
       }
 
-      const newData = await res.json();
       const normalizedData = Array.isArray(newData) ? newData : [];
 
       setMatches(prev => {
@@ -68,9 +62,8 @@ export default function Home() {
 
   const fetchSyncStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/matches/sync/status`);
-      if (res.ok) {
-        const data = await res.json();
+      const { data } = await api.GET('/api/matches/sync/status');
+      if (data) {
         setSyncStatus(data);
       }
     } catch (error) {
@@ -136,17 +129,13 @@ export default function Home() {
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/users/me`, {
-        method: 'DELETE',
-        headers: {'Authorization': `Bearer ${token}`}
-      });
+      const { error, response } = await api.DELETE('/users/me', { headers: authHeader(token) });
 
-      if (res.ok) {
+      if (response.ok) {
         logout();
         alert("Your account has been successfully deleted.");
       } else {
-          const data = await res.json();
-          alert(`Error: ${data.detail || 'Could not delete account'}`);
+          alert(`Error: ${errorDetail(error) || 'Could not delete account'}`);
       }
     } catch (err) {
         console.error("Delete account failed:", err);

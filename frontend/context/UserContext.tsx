@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { api, authHeader } from '../lib/api';
 
 interface UserContextType {
   token: string | null;
@@ -22,11 +23,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     const savedToken = localStorage.getItem('soccer_access_token');
     if (savedToken) {
       setTokenState(savedToken);
-      fetch(`${process.env.NEXT_PUBLIC_API_URL}/users/me`, {
-        headers: { 'Authorization': `Bearer ${savedToken}` }
-      })
-      .then(res => res.ok ? res.json() : (logout(), null))
-      .then(data => {
+      api.GET('/users/me', { headers: authHeader(savedToken) })
+      .then(({ data, response }) => {
+        if (!response.ok) return logout();
         if (data) setHideScoresState(data.hide_scores);
       })
       .catch(() => logout())
@@ -41,16 +40,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     setHideScoresState(value); // Optimistic update
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/users/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ hide_scores: value }),
+      const { response } = await api.PUT('/users/settings', {
+        headers: authHeader(token),
+        body: { hide_scores: value },
       });
-      // An HTTP error resolves the fetch, so it must be checked here, not only in catch.
-      if (!res.ok) {
+      // An HTTP error resolves the request, so it must be checked here, not only in catch.
+      if (!response.ok) {
         setHideScoresState(!value);
-        console.error(`Failed to save settings: HTTP ${res.status}`);
-        if (res.status === 401) logout(); // Expired or invalid token: back to the login screen
+        console.error(`Failed to save settings: HTTP ${response.status}`);
+        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
       setHideScoresState(!value); // Network error

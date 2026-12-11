@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useUser } from '../context/UserContext';
+import { api, errorDetail } from '../lib/api';
 
 export default function UserLogin() {
   const { setToken } = useUser();
@@ -13,32 +14,28 @@ export default function UserLogin() {
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
-  const formatError = (data: any) => {
-      return typeof data.detail === 'string' 
-        ? data.detail 
-        : JSON.stringify(data.detail);
+  const formatError = (error: unknown) => {
+      const detail = errorDetail(error);
+      return typeof detail === 'string'
+        ? detail
+        : JSON.stringify(detail);
     };
 
   // POST /token and store the JWT. Returns an error message, or null on success.
   const signIn = async (): Promise<string | null> => {
-    // OAuth2PasswordRequestForm expects x-www-form-urlencoded data
-    const formData = new URLSearchParams();
-    formData.append('username', email); // backend uses 'username' for the email
-    formData.append('password', password);
-
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/token`, {
-        method: 'POST',
+      // OAuth2PasswordRequestForm expects x-www-form-urlencoded data; with this Content-Type
+      // openapi-fetch sends the body as URLSearchParams.
+      const { data, error, response } = await api.POST('/token', {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formData,
+        body: { username: email, password }, // backend uses 'username' for the email
       });
 
-      const data = await res.json();
-      if (res.ok) {
+      if (response.ok && data) {
         setToken(data.access_token); // Save the JWT token
         return null;
       }
-      return formatError(data) || "Login failed";
+      return formatError(error) || "Login failed";
     } catch {
       return "Server connection failed.";
     }
@@ -75,13 +72,8 @@ const handleCreate = async (e?: React.FormEvent) => {
     setIsCreatingAccount(true);
     
     try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/users`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }), // Sending actual password now
-        });
-      const data = await res.json();
-      if (res.ok) {
+      const { error, response } = await api.POST('/users', { body: { email, password } });
+      if (response.ok) {
         // POST /users returns the profile, not a token: sign in with the same credentials.
         const loginError = await signIn();
         if (loginError) {
@@ -90,7 +82,7 @@ const handleCreate = async (e?: React.FormEvent) => {
           setSuccess("Account created. Please sign in.");
         }
       } else {
-        setError(formatError(data) || "Could not create user.");
+        setError(formatError(error) || "Could not create user.");
       }
     } catch (err) {
       setError("Server connection failed.");
