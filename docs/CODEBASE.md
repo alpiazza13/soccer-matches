@@ -347,7 +347,7 @@ Tokens:
 
 - `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when it's shorter than 32 bytes, as the test command's `test-only` is; it still works.
 - JWT algorithm is HS256.
-- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token: after that, the frontend gets `401` and shows the login card.
+- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle or settings change gets `401`. In an open tab, a match-list fetch that gets `401` only empties the list (§10, item 6) until one of those happens.
 - The subject (`sub`) is the user's id as a string (`"42"`). Tokens from before #11 carried the email, so they all became invalid with it (everyone signed in once).
 - `get_current_user()` decodes the bearer token, requires `exp` and `sub`, converts `sub` to an integer, loads the user by id (`db.get`), and returns `401` for an invalid or expired token, a missing claim, a non-numeric subject, or a user that no longer exists.
 - `/token` doesn't hash anything when the email has no account, so its response time can show whether an email is registered (unchanged by #11).

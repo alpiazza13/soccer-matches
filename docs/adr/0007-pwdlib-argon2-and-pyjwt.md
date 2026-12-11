@@ -6,7 +6,7 @@
 ## Context
 Authentication (`backend/app/utils/security.py`) used Passlib's bcrypt scheme and `python-jose` (#11):
 
-- Passlib is unmaintained. It breaks with bcrypt 4.1 and later, which is why `bcrypt` was pinned to 4.0.1.
+- Passlib is unmaintained. It logs a (harmless) error with bcrypt 4.1+ and fails with bcrypt 5, whose refusal of passwords over 72 bytes breaks Passlib's startup self-test, which is why `bcrypt` was pinned to 4.0.1.
 - `python-jose` pulled in `ecdsa`, `rsa`, `pyasn1` and `cryptography`, none of which an HS256 app needs.
 - FastAPI's documentation now uses `pwdlib` and `PyJWT` instead.
 
