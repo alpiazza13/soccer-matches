@@ -9,6 +9,8 @@ The session fixture in `conftest.py` drops every table, so:
 
 Error messages never include the URL: it may hold a password.
 """
+import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -34,14 +36,26 @@ def check_local_url(url: str) -> URL:
             "TEST_DATABASE_URL must point at a local Postgres (host "
             f"{', '.join(sorted(LOCAL_HOSTS))}): the tests drop every table. Refusing to start."
         )
+    # libpq lets the query string (`?host=`, `?hostaddr=`, `?service=`) and the PGHOSTADDR /
+    # PGSERVICE variables override the host above, so none of them may be used.
+    if parsed.query:
+        raise RuntimeError("TEST_DATABASE_URL must not have a query string (?...): it can change the host.")
+    for var in ("PGHOSTADDR", "PGSERVICE"):
+        if os.environ.get(var):
+            raise RuntimeError(f"Unset {var}: it can send the tests' connection to another host.")
     return parsed
 
 
 def test_database_name(branch: str, folder: str) -> str:
     """`test_<branch>`, or `test_<folder>` on a detached HEAD: lowercase, `[a-z0-9_]` only,
-    at most 63 characters."""
+    at most 63 characters. A longer name is cut and ends in a hash of the full label, so two
+    long branches that start alike still get different databases."""
     label = branch.strip() or folder.strip() or "local"
-    return (PREFIX + re.sub(r"[^a-z0-9_]", "_", label.lower()))[:MAX_NAME_LENGTH]
+    name = PREFIX + re.sub(r"[^a-z0-9_]", "_", label.lower())
+    if len(name) <= MAX_NAME_LENGTH:
+        return name
+    digest = hashlib.sha256(label.encode()).hexdigest()[:8]
+    return name[: MAX_NAME_LENGTH - 9] + "_" + digest
 
 
 # Not a test, despite the name: keep pytest from collecting it if a test module imports it.

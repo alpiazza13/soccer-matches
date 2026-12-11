@@ -70,6 +70,37 @@ def test_database_name_is_cut_to_postgres_limit():
     name = test_database_name("feature-" + "x" * 100, "")
     assert len(name) == MAX_NAME_LENGTH
     assert name.startswith("test_feature_xxx")
+    assert name == test_database_name("feature-" + "x" * 100, "")  # stable between runs
+
+
+def test_long_names_that_start_alike_get_different_databases():
+    a = test_database_name("feature-" + "x" * 100 + "-a", "")
+    b = test_database_name("feature-" + "x" * 100 + "-b", "")
+    assert a != b
+    assert len(a) == len(b) == MAX_NAME_LENGTH
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # Host "localhost", but libpq would connect elsewhere.
+        "postgresql://u:secret@localhost/postgres?host=db.example.com",
+        "postgresql://u:secret@localhost/postgres?hostaddr=10.0.0.5",
+        "postgresql://u:secret@localhost/postgres?service=prod",
+    ],
+)
+def test_query_string_that_can_change_the_host_is_refused(url):
+    with pytest.raises(RuntimeError, match="query string") as exc:
+        check_local_url(url)
+    assert "secret" not in str(exc.value)
+    assert "example" not in str(exc.value)
+
+
+@pytest.mark.parametrize("var", ["PGHOSTADDR", "PGSERVICE"])
+def test_libpq_variables_that_can_change_the_host_are_refused(monkeypatch, var):
+    monkeypatch.setenv(var, "10.0.0.5")
+    with pytest.raises(RuntimeError, match=var):
+        check_local_url("postgresql://postgres:postgres@localhost:5433/postgres")
 
 
 @pytest.mark.postgres_only

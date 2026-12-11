@@ -21,7 +21,7 @@ then add `TEST_DATABASE_URL` to the usual command:
 cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres ../venv/bin/python -m pytest -q
 ```
 - The first line of the output says which database ran: `test database: Postgres, database test_<branch>`. The tests never use the database named in the URL: each branch gets its own, created if missing, because every run drops all its tables (see `docs/working_with_agents.md`).
-- The host must be `localhost`, `127.0.0.1` or `postgres`; anything else (Supabase) is refused before connecting.
+- The host must be `localhost`, `127.0.0.1` or `postgres`; anything else (Supabase) is refused before connecting. So is a URL with a query string (`?host=…` would override the host) or a set `PGHOSTADDR`/`PGSERVICE`.
 - Tests marked `@pytest.mark.postgres_only` run only here; on SQLite they show as skipped.
 - `docker stop test-postgres` deletes the server and all its test databases (`--rm`).
 
