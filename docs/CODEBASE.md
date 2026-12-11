@@ -48,12 +48,13 @@ flowchart LR
 
 ### Backend
 
-- `backend/app/main.py` creates the FastAPI application and defines all HTTP routes.
+- `backend/app/main.py` creates the FastAPI application: CORS, the validation-error handler, `/` and `/health`, the routers, and the Lambda `handler`.
+- `backend/app/api/routes/` holds the HTTP routes by area, one `APIRouter` each: `users.py` (sign-up, login, profile, deletion, settings), `matches.py` (match list, completion toggle) and `sync.py` (sync trigger and status).
+- `backend/app/api/deps.py` defines the dependency aliases the routes use: `DbSession` (a database session from `get_db`) and `CurrentUser` (the JWT-authenticated user from `get_current_user`).
 - `backend/app/config.py` defines `Settings`, the one typed source of backend configuration (see §12), plus the sync constants `DEFAULT_SYNC_START_DATE` and `LOOKBACK_DAYS`.
 - `backend/app/database.py` creates the SQLAlchemy engine, declarative base, session factory, and FastAPI database dependency.
 - `backend/app/models.py` defines database tables and relationships.
 - `backend/app/schemas.py` defines Pydantic request and response models.
-- `backend/app/dependencies.py` exposes a cached Football API client dependency; the current routes do not use it directly.
 - `backend/app/services/football_api.py` integrates with `api.football-data.org`.
 - `backend/app/services/sync_service.py` manages synchronization freshness metadata.
 - `backend/app/scripts/sync_db.py` contains match synchronization, upserts, and the Lambda/CLI wrapper.
@@ -85,7 +86,9 @@ flowchart LR
 
 ### Application construction and middleware
 
-`backend/app/main.py` creates a FastAPI app named `app` with title `Soccer Match Tracker API`, version `1.0.0`, and an empty lifespan context. It also creates `handler = Mangum(app)` for AWS Lambda/API Gateway integration.
+`backend/app/main.py` creates a FastAPI app named `app` with title `Soccer Match Tracker API`, version `1.0.0`, and an empty lifespan context. It defines only `/` and `/health` itself and includes three routers from `backend/app/api/routes/`: `users`, `matches` and `sync`, each with one OpenAPI tag of the same name (the groups on `/docs`). It also creates `handler = Mangum(app)` for AWS Lambda/API Gateway integration.
+
+Routes declare their dependencies with the aliases in `backend/app/api/deps.py`: `db: DbSession` for a database session and `current_user: CurrentUser` for authentication. Authentication is per route, not per router, because `POST /users`, `POST /token` and `GET /api/matches/sync/status` are public. Every route except `/` and `/health` has a Pydantic `response_model` (§5).
 
 CORS allows the origins in the `cors_origins` setting (§12), read once when `main.py` is imported. By default:
 
@@ -117,8 +120,10 @@ Credentials, all methods, and all headers are enabled. Starlette's `CORSMiddlewa
 `GET /matches` accepts:
 
 - `hide_done`, default `false`
-- `limit`, default `20`
-- `offset`, default `0`
+- `limit`, default `20`, from `1` to `100`
+- `offset`, default `0`, at least `0`
+
+Values outside those ranges return `422` (e.g. `Invalid limit: Input should be greater than or equal to 1`).
 
 The query outer-joins `matches` to `user_matches` for the authenticated user. This preserves matches with no user-specific row and converts a missing completion value to `false`. Results are sorted by `utc_date` descending, then offset and limited.
 
@@ -145,7 +150,7 @@ The sync freshness key is `matches_sync`. Freshness defaults to a five-minute wi
 - Production: invokes the configured Lambda asynchronously with event payload `{ "source": "manual_api_trigger" }`.
 - Exception: rolls back, records `FAILED` metadata, and returns `500`.
 
-`GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, plus the current freshness boolean.
+`POST /api/matches/sync` returns `{ "success": true, "message": ... }` (`SyncTriggerResponse`). `GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, plus the current freshness boolean (`SyncStatusResponse`). The timestamp is ISO 8601 with the offset the database returns: Postgres converts it to the session's timezone (UTC on Supabase by default, so `2024-01-01T12:00:00.123456Z`; a local Postgres in New York gives e.g. `…-04:00`), and a local SQLite database drops the timezone, so it has no suffix there. Pydantic writes a UTC offset as `Z`; before the router split, FastAPI wrote it as `+00:00`.
 
 ### Validation error behavior
 
@@ -233,9 +238,10 @@ The schemas in `backend/app/schemas.py` bridge SQLAlchemy objects, Football Data
 - `ScoreSchema` requires `duration` and `fullTime`, permits an optional `halfTime`, and allows additional API fields such as `extraTime`.
 - `MatchSchema` exposes `match_id` as an alias of `Match.external_id`, includes nested teams and competition, and adds the user-specific `is_done` field.
 - `UserCreate` validates email and enforces a six-character minimum password.
-- `Token` and `TokenData` describe JWT payload/response concepts.
+- `Token` is the `POST /token` response (`access_token`, `token_type`); `TokenData` describes the JWT payload.
 - `UserResponse` exposes only ID, email, and `hide_scores`.
 - `UserMatchResponse` exposes user ID, external match ID, and completion state.
+- `MessageResponse` (`{ message }`) is the `DELETE /users/me` response; `SyncTriggerResponse` (`success`, `message`) and `SyncStatusResponse` (`last_run_at`, `is_fresh`) are the two sync responses.
 - `UserSettingsUpdate` contains the `hide_scores` boolean.
 
 Because `populate_by_name=True` and aliases are used, the backend’s actual serialized match key is `external_id` under normal Pydantic alias serialization, while the internal schema field is `match_id`.
@@ -390,7 +396,7 @@ The current implementation has several important contract details and inconsiste
 1. **Match type is broader than backend output:** `frontend/types/matches.ts` describes fields such as `matchday`, `stage`, `last_updated`, `competition_id`, and nested competition data that `MatchSchema` does not return. The UI currently uses only `external_id`, `utc_date`, `status`, `score`, `home_team`, `away_team`, and `is_done`.
 2. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
 3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns only the last synchronization time and freshness indicator.
-4. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect.
+4. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect. The tests run them on both (CI runs the suite on Postgres too). Teams and competitions are inserted with the API's id as their primary key, which doesn't advance Postgres's id sequences (#31).
 5. **Alembic URL behavior:** Online migrations use `get_settings().database_url`: the `DATABASE_URL` environment variable, else `backend/.env` (unless `PYTHON_DOTENV_DISABLED` is set). If neither sets it, `env.py` raises `DATABASE_URL is not set` instead of falling back to the local SQLite default. Offline migrations use the placeholder URL in `alembic.ini`.
 6. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
 7. **Potential duplicate user-match rows:** The model has no composite unique constraint on `(user_id, match_id)`. The endpoint normally reuses the first row, but concurrent requests could create duplicates.
@@ -398,23 +404,25 @@ The current implementation has several important contract details and inconsiste
 
 ## 11. Tests
 
-Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a SQLite test database.
+Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a test database: a SQLite file by default, or a local Postgres when `TEST_DATABASE_URL` is set.
 
-- `conftest.py` defines test engines, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
+- `conftest.py` defines the test engine (SQLite, or Postgres through `postgres_test_db.py`), the `postgres_only` skip on SQLite, a report header naming the database, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers successful login and invalid credentials.
 - `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
+- `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
+- `test_postgres_test_db.py` covers that guard and naming, and (Postgres only) that preparing again reuses the existing database.
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
-- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering, validation formatting, sync execution modes, sync freshness, Lambda failures, and status responses.
+- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses, and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
 - `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
-- `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, database failures, event-source routing, session cleanup, sync success/failure metadata, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`.
-- `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, and last-run metadata behavior.
+- `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`.
+- `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, and last-run metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
 - `test_user_interactions.py` covers ORM relationships between users, matches, and user-match rows.
 - `test_user_logic.py` covers account creation, duplicate/short-password validation, completion toggling, missing matches/users, per-user isolation, profile access, deletion, cascade behavior, settings changes, and the currently non-enforced verification concept.
 
-The fixtures use a session-scoped SQLite file and function-scoped transactions. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
+The fixtures use a session-scoped database (all tables dropped and recreated at the start of each run) and function-scoped transactions. On Postgres, connections use the UTC time zone, as production does. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
-CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13. There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
+CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
 
 ## 12. Configuration and runtime requirements
 

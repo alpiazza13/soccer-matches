@@ -11,7 +11,7 @@ Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr
 
 ## CI and merging
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
-- `backend`: the backend tests (Python 3.13, the Lambda's version).
+- `backend`: the backend tests (Python 3.13, the Lambda's version), on SQLite and then on a Postgres 16 service, as two steps of one job (a matrix would rename the required check).
 - `frontend`: `npm ci`, `tsc`, lint and `npm run build` (Node from `frontend/.nvmrc`). Lint doesn't block yet: the 4 errors already on `main` would fail every run. #16 fixes them and makes it blocking.
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
@@ -112,7 +112,10 @@ What worktrees share and what each has its own:
 | Git hooks setting (`core.hooksPath`, in `.git/config`) | ✓ | the hooks themselves come from each branch's `.githooks/` |
 | `frontend/node_modules` | | ✓ (`npm ci`) |
 | Test database | | ✓ (`backend/test_db.sqlite`, recreated each test run) |
+| Postgres test database (`TEST_DATABASE_URL`) | the server | ✓ (`test_<branch>` on it, created if missing, recreated each run) |
 | Local Postgres (dev server) | ✓ | |
 | Dev servers, ports 8000 and 3000 | one session at a time | |
+
+A local Postgres server for the tests (`docs/backend/local_testing.md`) is shared too, but each test run drops all tables in its database, so `conftest.py` gives every branch its own: the branch `feature-league-filter` uses `test_feature_league_filter`. Two sessions on different branches can run the Postgres tests at once; two runs on the same branch can't. These databases stay on the server after a worktree is removed; `docker stop test-postgres` removes them all.
 
 Because the venv is shared, a branch that changes `backend/requirements.txt` changes it for everyone once installed; reinstall from `main` after that branch is merged or dropped.

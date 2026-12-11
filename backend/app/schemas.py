@@ -84,3 +84,19 @@ class UserMatchResponse(BaseModel):
 
 class UserSettingsUpdate(BaseModel):
     hide_scores: bool
+
+class MessageResponse(BaseModel):
+    """A response that carries only a human-readable message."""
+    message: str
+
+
+class SyncTriggerResponse(BaseModel):
+    """Result of `POST /api/matches/sync`."""
+    success: bool
+    message: str
+
+
+class SyncStatusResponse(BaseModel):
+    """Result of `GET /api/matches/sync/status`."""
+    last_run_at: datetime | None
+    is_fresh: bool
