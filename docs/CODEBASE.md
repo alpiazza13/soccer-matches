@@ -392,7 +392,7 @@ The JWT lives in `localStorage` under `soccer_access_token`, and the provider re
 
 Each time the token changes (a saved token on page load, a new sign-in, another tab), an effect validates it through `GET /users/me` and loads `hide_scores`. An error response or a failed request calls `logout()`; a response for a token that has since changed is ignored. The settings are kept with the token they were loaded for, and `hideScores` and `isLoadingSettings` are derived from that: while a new token's profile loads, `isLoadingSettings` is `true` (scores stay blurred) and the previous user's setting isn't used.
 
-`setHideScores()` updates the UI optimistically and sends `PUT /users/settings`. A network error or an HTTP error response reverts the value; a `401` (expired or invalid token) also calls `logout()`.
+`setHideScores()` updates the UI optimistically and sends `PUT /users/settings`. A network error or an HTTP error response reverts the value, unless the settings now belong to another token; a `401` (expired or invalid token) also signs out through `signOutIfCurrent(token)`, which signs out only if the token that made the request is still the current one (a late `401` for a previous user says nothing about the new one).
 
 ### Login and account creation
 
@@ -421,7 +421,7 @@ The frontend additionally filters `matches` locally when `hideDone` is enabled, 
 
 ### Match card
 
-`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `logout()`.
+`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `signOutIfCurrent(token)` with the token that made the request.
 
 The checkbox is labelled "Mark <home> vs <away> as done" for screen readers.
 
@@ -481,7 +481,7 @@ CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pul
 - `server.ts` has the server (no default handlers: each test declares the responses it expects with `server.use()`), `API` (the made-up `NEXT_PUBLIC_API_URL` from `vitest.config.mts`), `makeMatch()` (a made-up `GET /matches` item) and `signIn()` (a saved token and a `GET /users/me` that accepts only it). `TokenProbe.tsx` shows the context's `token`, `hideScores` and `isLoadingSettings`.
 - `MatchCard.test.tsx` covers the optimistic tick (the box is ticked while the request is held, and posts `is_done=true` to `/matches/<external_id>/status`), the revert on a `500`, the revert and sign-out on a `401`, and a revealed score hidden again when "Hide Scores" is turned back on.
 - `UserLogin.test.tsx` covers sign-up (`POST /users`, then `POST /token` as a form, then `GET /users/me`, ending signed in), the user's "Hide Scores" setting loaded after sign-in, and a `422` `detail` shown with the user still signed out.
-- `UserContext.test.tsx` covers a saved token kept with `hide_scores` loaded, a `401` from `/users/me` signing out, no request without a saved token, another tab signing out, and a second user's settings not mixed with the first's while they load.
+- `UserContext.test.tsx` covers a saved token kept with `hide_scores` loaded, a `401` from `/users/me` signing out, no request without a saved token, another tab signing out, a second user's settings not mixed with the first's while they load, and a failed settings save for the previous token neither overwriting the next user's settings nor signing them out.
 - `page.test.tsx` covers "Hide Completed": one `GET /matches?hide_done=true`, the done match hidden, and a match ticked done while it's on disappearing at once.
 
 ## 12. Configuration and runtime requirements

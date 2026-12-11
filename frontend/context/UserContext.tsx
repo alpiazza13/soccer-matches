@@ -7,6 +7,10 @@ interface UserContextType {
   token: string | null;
   setToken: (token: string) => void;
   logout: () => void;
+  // Signs out only if `token` is still the current one: for a 401 on a request that started
+  // before the token changed (a sign-out and sign-in, or another tab), which says nothing
+  // about the new token.
+  signOutIfCurrent: (token: string) => void;
   hideScores: boolean;
   setHideScores: (value: boolean) => Promise<void>;
   isLoadingSettings: boolean;
@@ -50,6 +54,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const isLoadingSettings = token !== null && !settingsLoaded;
 
   const logout = useCallback(() => writeToken(null), []);
+  const signOutIfCurrent = useCallback((expired: string) => {
+    if (readToken() === expired) writeToken(null);
+  }, []);
 
   // Validate each token, the saved one or a new sign-in, through GET /users/me and load its
   // settings. An invalid token or a failed request signs out.
@@ -73,6 +80,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const setHideScores = async (value: boolean) => {
     if (!token) return;
     setSettings({ token, hideScores: value }); // Optimistic update
+    // Undo only while the settings still belong to this token: by the time the request fails,
+    // another user's settings may have loaded.
+    const revert = () => setSettings((s) => (s?.token === token ? { token, hideScores: !value } : s));
 
     try {
       const { response } = await api.PUT('/users/settings', {
@@ -81,12 +91,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       });
       // An HTTP error resolves the request, so it must be checked here, not only in catch.
       if (!response.ok) {
-        setSettings({ token, hideScores: !value });
+        revert();
         console.error(`Failed to save settings: HTTP ${response.status}`);
-        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
+        if (response.status === 401) signOutIfCurrent(token); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
-      setSettings({ token, hideScores: !value }); // Network error
+      revert(); // Network error
       console.error("Failed to save settings", error);
     }
   };
@@ -94,7 +104,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const setToken = useCallback((newToken: string) => writeToken(newToken), []);
 
   return (
-    <UserContext.Provider value={{ token, setToken, logout, hideScores, setHideScores, isLoadingSettings }}>
+    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, setHideScores, isLoadingSettings }}>
       {children}
     </UserContext.Provider>
   );

@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type { Match } from '../types/matches';
 
-// The backend's base URL in tests (vitest.config.ts sets NEXT_PUBLIC_API_URL to it).
+// The backend's base URL in tests (vitest.config.mts sets NEXT_PUBLIC_API_URL to it).
 export const API = 'http://localhost:8000';
 
 // No default handlers: each test declares the backend responses it expects with server.use().

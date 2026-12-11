@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
-import { UserProvider } from '../context/UserContext';
+import userEvent from '@testing-library/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { UserProvider, useUser } from '../context/UserContext';
 import { API, server, signIn, TOKEN } from './server';
 import { TokenProbe } from './TokenProbe';
 
@@ -84,4 +85,48 @@ describe('UserContext', () => {
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     expect(screen.getByTestId('hide-scores')).toHaveTextContent('false');
   });
+
+  it("a failed save for the previous token doesn't touch the next user's settings or sign them out", async () => {
+    signIn({ hide_scores: false });
+    let failSave!: () => void;
+    const saveFails = new Promise<void>((resolve) => (failSave = resolve));
+    server.use(
+      http.put(`${API}/users/settings`, async () => {
+        await saveFails;
+        return HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 });
+      }),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <UserProvider>
+        <TokenProbe />
+        <HideScoresSwitch />
+      </UserProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    await userEvent.click(screen.getByText('switch hide scores')); // PUT held
+
+    // Meanwhile another tab signs in as someone else, and their profile loads.
+    server.use(
+      http.get(`${API}/users/me`, () => HttpResponse.json({ id: 2, email: 'other@example.com', hide_scores: true })),
+    );
+    act(() => {
+      localStorage.setItem('soccer_access_token', 'other-token');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    failSave(); // the first user's PUT now fails with a 401
+    await delay(20);
+
+    expect(screen.getByTestId('token')).toHaveTextContent('other-token');
+    expect(screen.getByTestId('loading')).toHaveTextContent('false');
+    expect(screen.getByTestId('hide-scores')).toHaveTextContent('true');
+  });
 });
+
+function HideScoresSwitch() {
+  const { hideScores, setHideScores } = useUser();
+  return <button onClick={() => setHideScores(!hideScores)}>switch hide scores</button>;
+}
+

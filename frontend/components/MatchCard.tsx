@@ -6,7 +6,7 @@ import { useUser } from '../context/UserContext';
 import { api, authHeader } from '../lib/api';
 
 export default function MatchCard({ match, onToggle }: { match: Match, onToggle: (id: number, isDone: boolean) => void }) {
-    const { token, logout, hideScores, isLoadingSettings } = useUser();
+    const { token, signOutIfCurrent, hideScores, isLoadingSettings } = useUser();
     const [done, setDone] = useState(match.is_done);
     const [showScoreLocally, setShowScoreLocally] = useState(false);
 
@@ -35,7 +35,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
       if (!response.ok) {
         revert();
         console.error(`Failed to update status: HTTP ${response.status}`);
-        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
+        if (response.status === 401) signOutIfCurrent(token); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
       revert(); // Network error
