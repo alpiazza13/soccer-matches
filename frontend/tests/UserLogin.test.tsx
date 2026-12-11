@@ -34,6 +34,11 @@ describe('UserLogin', () => {
         calls.push(`POST /token ${request.headers.get('Content-Type')} ${form.get('username')} ${form.get('password')}`);
         return HttpResponse.json({ access_token: 'fresh-token', token_type: 'bearer' });
       }),
+      // UserContext validates every new token and loads its settings.
+      http.get(`${API}/users/me`, ({ request }) => {
+        calls.push(`GET /users/me ${request.headers.get('Authorization')}`);
+        return HttpResponse.json({ id: 7, email: 'new.fan@example.com', hide_scores: false });
+      }),
     );
     renderLogin();
 
@@ -45,7 +50,23 @@ describe('UserLogin', () => {
     expect(calls).toEqual([
       'POST /users {"email":"new.fan@example.com","password":"long-enough-password"}',
       'POST /token application/x-www-form-urlencoded new.fan@example.com long-enough-password',
+      'GET /users/me Bearer fresh-token',
     ]);
+  });
+
+  it("signing in loads the user's Hide Scores setting", async () => {
+    server.use(
+      http.post(`${API}/token`, () => HttpResponse.json({ access_token: 'fresh-token', token_type: 'bearer' })),
+      http.get(`${API}/users/me`, () => HttpResponse.json({ id: 7, email: 'fan@example.com', hide_scores: true })),
+    );
+    renderLogin();
+
+    await fillIn('fan@example.com', 'long-enough-password');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    expect(screen.getByTestId('token')).toHaveTextContent('fresh-token');
+    expect(screen.getByTestId('hide-scores')).toHaveTextContent('true');
   });
 
   it("shows the backend's 422 detail and stays signed out", async () => {
