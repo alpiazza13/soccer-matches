@@ -19,17 +19,8 @@ export default function UserLogin() {
         : JSON.stringify(data.detail);
     };
 
-  const handleLogin = async () => {
-    setError(null);
-    setSuccess(null);
-
-    if (!email || !password) {
-      setError("Please enter both an email and a password to login.");
-      return;
-    }
-
-    setIsSigningIn(true);
-
+  // POST /token and store the JWT. Returns an error message, or null on success.
+  const signIn = async (): Promise<string | null> => {
     // OAuth2PasswordRequestForm expects x-www-form-urlencoded data
     const formData = new URLSearchParams();
     formData.append('username', email); // backend uses 'username' for the email
@@ -45,11 +36,27 @@ export default function UserLogin() {
       const data = await res.json();
       if (res.ok) {
         setToken(data.access_token); // Save the JWT token
-      } else {
-        setError(formatError(data) || "Login failed");
+        return null;
       }
-    } catch (err) {
-      setError("Server connection failed.");
+      return formatError(data) || "Login failed";
+    } catch {
+      return "Server connection failed.";
+    }
+  };
+
+  const handleLogin = async () => {
+    setError(null);
+    setSuccess(null);
+
+    if (!email || !password) {
+      setError("Please enter both an email and a password to login.");
+      return;
+    }
+
+    setIsSigningIn(true);
+    try {
+      const loginError = await signIn();
+      if (loginError) setError(loginError);
     } finally {
       setIsSigningIn(false);
     }
@@ -75,9 +82,13 @@ const handleCreate = async (e?: React.FormEvent) => {
         });
       const data = await res.json();
       if (res.ok) {
-        setSuccess("Account created successfully! You can now Sign In.");
-        setPassword('');
-        setToken(data.access_token);
+        // POST /users returns the profile, not a token: sign in with the same credentials.
+        const loginError = await signIn();
+        if (loginError) {
+          // The account exists, so this isn't a sign-up failure. Keep the
+          // email and password filled in so Sign In is one click.
+          setSuccess("Account created. Please sign in.");
+        }
       } else {
         setError(formatError(data) || "Could not create user.");
       }
