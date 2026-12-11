@@ -1,4 +1,4 @@
-# ADR-0003: Backend configuration through one pydantic-settings class
+# ADR-0004: Backend configuration through one pydantic-settings class
 
 - Status: accepted
 - Date: 2026-12-10

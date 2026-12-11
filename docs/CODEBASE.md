@@ -42,6 +42,7 @@ flowchart LR
 - `CODEBASE.md` is this implementation reference.
 - `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
 - `.vscode/settings.json` adds `backend` to Python import paths and points the editor at `backend/venv/bin/python`.
+- `.github/workflows/ci.yml` checks every pull request and push to `main`: backend tests on Python 3.13, and the frontend's `npm ci`, `tsc`, lint (non-blocking until the 4 existing errors are fixed) and production build. It uses no secrets. Its `backend` and `frontend` jobs are required before merging ([ADR-0003](adr/0003-ci-required-before-merge.md)). `.github/workflows/weekly-query.yml` is the scheduled job that runs `backend/app/scripts/weekly_query.py` against production.
 - `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents (`.claude/settings.json` is shared; `.claude/settings.local.json` is personal and gitignored); `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)).
 
 ### Backend
@@ -71,6 +72,7 @@ flowchart LR
 - `frontend/components/RefreshButton.tsx` starts synchronization and displays freshness information.
 - `frontend/types/matches.ts` contains frontend interfaces for matches, teams, competitions, and user-match records.
 - `frontend/app/globals.css` imports Tailwind CSS and establishes global colors and typography.
+- `frontend/.nvmrc` pins the Node major version (24) that CI uses; `frontend/package.json` also declares `engines.node >=20.9`, Next.js 16's minimum.
 - `frontend/package.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`, `frontend/eslint.config.mjs`, and `frontend/postcss.config.mjs` configure the Next.js, TypeScript, ESLint, and Tailwind toolchain.
 
 ### Database migration
@@ -411,6 +413,8 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 The fixtures use a session-scoped SQLite file and function-scoped transactions. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
+CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13. There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
+
 ## 12. Configuration and runtime requirements
 
 ### Backend settings
@@ -439,7 +443,9 @@ All settings are read once per process (`get_settings()` is cached, and CORS ori
 
 ### Frontend environment variable
 
-- `NEXT_PUBLIC_API_URL`: base URL concatenated with every backend route. The frontend expects this value to be defined at build/runtime.
+- `NEXT_PUBLIC_API_URL`: base URL concatenated with every backend route. The frontend expects this value to be defined at build/runtime. CI builds with the placeholder `http://localhost:8000`; nothing calls it during the build.
+
+The Node version is pinned in `frontend/.nvmrc` (CI reads it). Amplify's build image chooses its own Node version unless its build spec selects one (see the hosting tutorial).
 
 ### Commands represented by package configuration
 

@@ -21,6 +21,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 - Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route (run without CLAUDE.md's test variables, that would reach the configured database).
 - New migrations: `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root shows exactly one head.
 - Changes to `.github/workflows/`, `weekly_query.py` and its imports, or `backend/requirements.txt` run against production after merge; the PR's Release section says so.
+- Workflow changes keep `permissions` read-only unless the change needs more (and says why), pin every action to a full commit SHA with its version in a comment, and use no secrets in `ci.yml`, which runs on pull requests.
 - No logging of passwords, tokens or JWTs.
 
 ### 2. Security (blocking)

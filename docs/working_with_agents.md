@@ -7,6 +7,21 @@ The rules for agents are in [CLAUDE.md](../CLAUDE.md). The workflow:
 
 Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions).
 
+## CI and merging
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
+- `backend`: the backend tests (Python 3.13, the Lambda's version).
+- `frontend`: `npm ci`, `tsc`, lint and `npm run build` (Node from `frontend/.nvmrc`). Lint doesn't block yet: the 4 errors already on `main` would fail every run. #16 fixes them and makes it blocking.
+
+The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
+
+**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. To set it up once (GitHub lists a check only after it has run at least once, e.g. on the PR that added CI):
+1. GitHub → the repo → **Settings → Branches** → **Add branch ruleset** (or "Add classic branch protection rule") for `main`.
+2. Turn on **Require status checks to pass**, and add `backend` and `frontend`.
+3. Leave "Require branches to be up to date before merging" off (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
+4. Save. Check: an open PR with a failing check shows Merge as blocked.
+
+As the repo admin you can still bypass it in an emergency; say why in the PR when you do.
+
 ## Parallel sessions
 Several `/implement` sessions can run at once. Start each one in the main folder; it creates its own worktree in Phase 3. The main folder stays on `main`; `/ask` sessions can run there at the same time.
 
