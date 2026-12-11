@@ -70,8 +70,8 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
         onSyncComplete();
       } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
-      } else if (response.ok || typeof error === 'string') {
-        // No JSON body (e.g. a gateway's HTML error page): res.json() used to throw here, which
+      } else if (response.ok || !(error && typeof error === 'object')) {
+        // No JSON body (empty, or e.g. a gateway's HTML error page): res.json() used to throw here, which
         // showed "Connection error". Other JSON errors stay silent, as before.
         alert("Connection error");
       }

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Generates frontend/types/api.ts from the backend's OpenAPI schema (issue #13).
 #
 #   sh scripts/gen-api-types.sh       (or, from frontend/: npm run gen:api)
