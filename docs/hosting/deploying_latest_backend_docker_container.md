@@ -1,3 +1,5 @@
+Deploy from the main repo folder (not a `.claude/worktrees/` worktree), on `main`, after `git pull`. Then, from the repo root (inside `backend/` it checks the wrong path and always looks clean), check that `git status backend` shows nothing to commit: the image is built from whatever code is in `backend/` where you run it, uncommitted and untracked files included, so production should match what's merged. Run every step in the same terminal window.
+
 0. **Look up your AWS account ID** (the commands below use it). This only reads which account your AWS CLI is signed in to; it changes nothing:
     
     Bash
@@ -6,9 +8,9 @@
     AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
     ```
     
-    _(Run the commands below in the same terminal. To skip this step, add `export AWS_ACCOUNT_ID=<your 12-digit ID>` to your `~/.zshrc`; keep the ID out of the repo.)_
+    _(It prints nothing when it works; if the AWS CLI isn't signed in, you'll see an error such as "Unable to locate credentials" instead: stop, sign in (`aws configure`, or `aws sso login` if you use SSO), and run it again before continuing. To skip this step, add `export AWS_ACCOUNT_ID=<your 12-digit ID>` to your `~/.zshrc`; keep the ID out of the repo.)_
     
-1. **From your backend directory, compile your backend into a local Docker container image:**
+1. **From `backend/` in that folder, compile your backend into a local Docker container image:**
     
     Bash
     
