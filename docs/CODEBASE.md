@@ -341,14 +341,14 @@ The `is_active` and `is_verified` columns exist, but `get_current_user()` curren
 
 On mount, the provider reads `soccer_access_token` from `localStorage`, validates it through `GET /users/me`, and loads `hide_scores`. Invalid or failed profile requests call `logout()`.
 
-`setToken()` stores the JWT under `soccer_access_token`. `logout()` clears both React state and local storage. `setHideScores()` updates the UI optimistically and sends `PUT /users/settings`.
+`setToken()` stores the JWT under `soccer_access_token`. `logout()` clears both React state and local storage. `setHideScores()` updates the UI optimistically and sends `PUT /users/settings`. A network error or an HTTP error response reverts the value; a `401` (expired or invalid token) also calls `logout()`.
 
 ### Login and account creation
 
 `UserLogin` sends:
 
 - Login: `POST /token` with URL-encoded `username=email` and `password`.
-- Creation: `POST /users` with JSON `{ email, password }`.
+- Creation: `POST /users` with JSON `{ email, password }`. That endpoint returns the profile, not a token, so on success `handleCreate()` signs in with the same credentials through the same `signIn()` helper as login (`POST /token`) and the new user lands on the match list. If that sign-in fails, the account still exists: it shows "Account created. Please sign in." and keeps the fields filled in.
 
 It displays backend `detail` errors, supports showing/hiding the password, and moves focus from email to password when Enter is pressed in the email field.
 
@@ -370,7 +370,7 @@ The frontend additionally filters `matches` locally when `hideDone` is enabled, 
 
 ### Match card
 
-`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a caught network error reverts both.
+`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `logout()`.
 
 When `hideScores` is enabled, scores are blurred and individually clickable. Clicking reveals the score for that card. Turning the global setting back on hides all locally revealed scores. During initial settings loading, scores are also blurred unless locally revealed.
 
@@ -384,16 +384,14 @@ The component explicitly handles `429`, although the current backend sync route 
 
 The current implementation has several important contract details and inconsistencies:
 
-1. **Account creation response mismatch:** `POST /users` returns `UserResponse`, not a token. `UserLogin.handleCreate()` calls `setToken(data.access_token)`, so account creation does not produce a valid JWT and may store an undefined value. The user must sign in separately unless this contract is changed.
-2. **Match type is broader than backend output:** `frontend/types/matches.ts` describes fields such as `matchday`, `stage`, `last_updated`, `competition_id`, and nested competition data that `MatchSchema` does not return. The UI currently uses only `external_id`, `utc_date`, `status`, `score`, `home_team`, `away_team`, and `is_done`.
-3. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
-4. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns only the last synchronization time and freshness indicator.
-5. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect.
-6. **Alembic URL behavior:** Online migrations read `DATABASE_URL` from `backend/.env`; if absent, they construct an engine from an empty URL. Offline migrations use the placeholder URL in `alembic.ini`.
-7. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
-8. **Completion rollback only catches rejected fetches:** `MatchCard` does not check `res.ok`, so HTTP error responses that resolve normally are not reverted.
-9. **Potential duplicate user-match rows:** The model has no composite unique constraint on `(user_id, match_id)`. The endpoint normally reuses the first row, but concurrent requests could create duplicates.
-10. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
+1. **Match type is broader than backend output:** `frontend/types/matches.ts` describes fields such as `matchday`, `stage`, `last_updated`, `competition_id`, and nested competition data that `MatchSchema` does not return. The UI currently uses only `external_id`, `utc_date`, `status`, `score`, `home_team`, `away_team`, and `is_done`.
+2. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
+3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns only the last synchronization time and freshness indicator.
+4. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect.
+5. **Alembic URL behavior:** Online migrations read `DATABASE_URL` from `backend/.env`; if absent, they construct an engine from an empty URL. Offline migrations use the placeholder URL in `alembic.ini`.
+6. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
+7. **Potential duplicate user-match rows:** The model has no composite unique constraint on `(user_id, match_id)`. The endpoint normally reuses the first row, but concurrent requests could create duplicates.
+8. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
 
 ## 11. Tests
 
