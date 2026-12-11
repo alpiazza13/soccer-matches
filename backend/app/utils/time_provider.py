@@ -2,7 +2,7 @@
 Time provider utilities for dependency injection to enable testability.
 """
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from abc import ABC, abstractmethod
 
 
@@ -44,4 +44,11 @@ class SystemDatetimeProvider(DatetimeProvider):
     
     def now(self) -> datetime:
         return datetime.now()
+
+
+class UtcDatetimeProvider(DatetimeProvider):
+    """The current time in UTC, timezone-aware (the football API's dates are UTC)."""
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
 
