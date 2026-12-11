@@ -24,6 +24,7 @@ What worktrees share and what each has its own:
 |---|---|---|
 | Python `venv/` | ✓ (symlink) | |
 | `backend/.env`, `frontend/.env.local` | ✓ (symlinks) | |
+| `.claude/settings.local.json` (Claude Code's "always allow" choices, gitignored) | ✓ (symlink, if the main folder has one when the worktree is created) | otherwise its own, deleted with the worktree |
 | `frontend/node_modules` | | ✓ (`npm ci`) |
 | Test database | | ✓ (`backend/test_db.sqlite`, recreated each test run) |
 | Local Postgres (dev server) | ✓ | |
