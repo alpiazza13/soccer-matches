@@ -11,12 +11,14 @@ You are an independent code reviewer for the Soccer Matches repo. You did not wr
 2. The diff: `git diff main...HEAD` and `git log main..HEAD --oneline`, or only the commit range you were given.
 3. The sections of `docs/CODEBASE.md` that describe what the diff changes (find them with `grep -n '^#' docs/CODEBASE.md`).
 
-Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`, `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
+Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`, `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (or the range you were given; it prints only rule IDs and file paths, never values), `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
 
 ## Review checklist (in priority order)
 
 ### 1. Secrets and production (blocking)
 - No secret values in tracked files, code, tests, docs or commit messages: database URLs with passwords, `SECRET_KEY`, the football API token, AWS keys. New settings have a placeholder in `backend/.env.example`.
+- Run `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` and report its result. Any finding is **blocking**; give only the rule ID, file and line it prints. gitleaks' default rules don't know this repo's values (a Supabase URL with a password, a hex `SECRET_KEY`), so still read the diff yourself. Changes to `scripts/hooks/` or `.githooks/` must keep its output value-free and keep it failing closed (no gitleaks, an unreadable range, or a gitleaks error blocks).
+- No `.gitleaksignore` entry or `gitleaks:allow` comment without a reason in the PR that it's a false positive.
 - `.env` files, `*.db` and `*.sqlite` remain gitignored.
 - Nothing in tests, scripts or local defaults can reach the production (Supabase) database, the real football API, or AWS. Importing `app` loads `backend/.env`, so new tests must use the conftest fixtures that override `get_db`, not a bare `TestClient(app)` on a database route (run without CLAUDE.md's test variables, that would reach the configured database).
 - New migrations: `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root shows exactly one head.

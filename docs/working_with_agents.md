@@ -5,7 +5,9 @@ The rules for agents are in [CLAUDE.md](../CLAUDE.md). The workflow:
 - `/ask <question>`: read-only answers about the code, with `file:line` references. ([.claude/skills/ask/SKILL.md](../.claude/skills/ask/SKILL.md))
 - The reviewer checklist runs before every push ([.claude/agents/reviewer.md](../.claude/agents/reviewer.md)).
 
-Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions).
+- Git hooks scan every commit and push for secrets ([Secret scanning](#secret-scanning)).
+
+Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions), [ADR-0005](adr/0005-secret-scanning-with-gitleaks.md) (secret scanning).
 
 ## CI and merging
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
@@ -26,6 +28,40 @@ When you bypass in an emergency, say why in the PR.
 
 (The older "Add classic branch protection rule" works too and lets admins bypass by default, but rulesets are what GitHub now recommends and can be inspected with the command in step 6.)
 
+## Secret scanning
+The repo is public and agents commit often, so gitleaks (its default rules: AWS keys, GitHub tokens, private keys, generic API keys, …) checks every change before it can leave your machine ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md)).
+
+**Setup, once per machine:**
+```bash
+brew install gitleaks                     # then: gitleaks version  → 8.x
+git config core.hooksPath .githooks       # in the main folder; scripts/worktree.sh new also does this
+```
+The setting lives in the shared `.git/config`, so it covers the main folder and every worktree. Each one runs the hooks from its own checked-out branch, so a worktree on a branch made before the hooks existed has none until it merges `main`.
+
+**What runs** (all through `scripts/hooks/gitleaks.sh`):
+
+| When | Hook | Scans |
+|---|---|---|
+| `git commit` | `.githooks/pre-commit` | the staged changes |
+| `git commit` | `.githooks/commit-msg` | the commit message |
+| `git push` | `.githooks/pre-push` | every commit being pushed that the remote doesn't have yet (catches `--no-verify` commits) |
+| `/implement` and the reviewer, before every push | by hand | `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` |
+
+A finding blocks the commit or push and prints only the rule ID, file, line and fingerprint, never the value (agents' output is logged):
+```
+gitleaks: possible secret in the staged changes (values not shown):
+
+  aws-access-token  cfg.py:1  (fingerprint cfg.py:aws-access-token:1)
+```
+The scripts fail closed: without gitleaks, with a range git can't read, or when gitleaks errors, they block. To scan the whole history yourself: `gitleaks git --redact --no-banner .` (exit 0 and "no leaks found" when clean; it was clean when the hooks were added).
+
+**When it blocks:**
+- A real secret: remove it and commit again. If it's already in a commit (pushed or not), rotate it (a new database password, `SECRET_KEY` or token) and ask before rewriting history; agents never do either.
+- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR.
+- Don't use `--no-verify`. If you do, the pre-push hook still scans those commits.
+
+gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
+
 ## Parallel sessions
 Several `/implement` sessions can run at once. Start each one in the main folder; it creates its own worktree in Phase 3. The main folder stays on `main`; `/ask` sessions can run there at the same time.
 
@@ -44,6 +80,7 @@ What worktrees share and what each has its own:
 | Python `venv/` | ✓ (symlink) | |
 | `backend/.env`, `frontend/.env.local` | ✓ (symlinks) | |
 | `.claude/settings.local.json` (Claude Code's "always allow" choices, gitignored) | ✓ (symlink, if the main folder has one when the worktree is created) | otherwise its own, deleted with the worktree |
+| Git hooks setting (`core.hooksPath`, in `.git/config`) | ✓ | the hooks themselves come from each branch's `.githooks/` |
 | `frontend/node_modules` | | ✓ (`npm ci`) |
 | Test database | | ✓ (`backend/test_db.sqlite`, recreated each test run) |
 | Local Postgres (dev server) | ✓ | |

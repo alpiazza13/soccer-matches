@@ -38,7 +38,7 @@ The owner may run several `/implement` sessions at once, all started in the main
 
 ## Phase 1 — Prerequisites
 Work out what this task needs from the owner's machine or accounts **before** writing code, and check what you can:
-- Toolchain: `venv/bin/python --version` (3.13, as in CI and the Lambda image), the backend tests run, and `node -v` against `frontend/.nvmrc` (CI's Node; a different major version is worth mentioning, since CI may then disagree with a local run). Don't check or install the main folder's `frontend/node_modules`: each worktree installs its own (`scripts/worktree.sh new`).
+- Toolchain: `venv/bin/python --version` (3.13, as in CI and the Lambda image), `gitleaks version` (8.x; without it the git hooks block every commit), the backend tests run, and `node -v` against `frontend/.nvmrc` (CI's Node; a different major version is worth mentioning, since CI may then disagree with a local run). Don't check or install the main folder's `frontend/node_modules`: each worktree installs its own (`scripts/worktree.sh new`).
 - Config: which keys in `backend/.env` and `frontend/.env.local` the task needs, checked **by name only** (e.g. `grep -c '^SECRET_KEY=' backend/.env`), plus value-free checks of what matters, such as whether `DATABASE_URL` points at Supabase (yes/no). Never print values.
 - Services: a local Postgres if the task needs one beyond the SQLite tests, and Docker if it touches the backend image.
 - For a bug: only what's needed to reproduce it.
@@ -82,11 +82,12 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 - If you find the plan was wrong, or the docs contradict the code, stop and ask; don't silently pick one.
 
 ## Phase 4 — Verify and review
-1. Run the checks from CLAUDE.md: backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
+1. Run the checks from CLAUDE.md: the secret scan `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (from the worktree root; it must print "no secrets"), backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
 2. Run an **independent review** following `.claude/agents/reviewer.md`. In Claude Code, launch it as the `reviewer` subagent. In a tool that can't launch subagents, do the review as a separate pass that strictly follows that file's checklist and output format, and tell the owner it wasn't independent. In the reviewer's prompt, include: the request, the owner's decisions from Phase 2, your design choices that deserve scrutiny, and the assumptions you couldn't verify.
 3. Fix every finding you agree with, each as its own `fix:` commit (or a small group of related fixes). If you disagree with one, don't fix it; explain why in the PR and to the owner. Re-run the checks.
 4. **No unreviewed code leaves the session.** Before **every push** to the PR branch (the first one, then review fixes, walkthrough additions, owner requests):
    - `git fetch origin main`, and if `main` moved, merge it in (`git merge origin/main`, never rebase). Resolve conflicts (usually `CHANGELOG.md`: keep both lines), check there's one Alembic head (see Parallel sessions), and re-run the checks. The merge commit goes through the reviewer like any other.
+   - Run the secret scan again (`sh scripts/hooks/gitleaks.sh range origin/main..HEAD`). A finding blocks the push: remove the value in a new commit and tell the owner the rule ID and file. The value is in a commit already, so it's in the branch history: never push it, and don't rewrite history yourself; ask the owner.
    - Review all commits not reviewed yet, scoped to just those (`git log <last-reviewed>..HEAD`), with the same context as step 2 plus what changed and why.
    - Commits that touch **authentication, secrets/config, migrations or sync** are reviewed as soon as they're made, before more work is stacked on them.
    - Tell the owner each time which commits were reviewed and the verdict.
