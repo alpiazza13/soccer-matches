@@ -208,7 +208,7 @@ def test_weekly_query_imports_with_only_database_url():
 def test_weekly_query_refuses_without_database_url():
     result = _run([sys.executable, "backend/app/scripts/weekly_query.py"], {}, REPO_ROOT)
     assert result.returncode == 1
-    assert "DATABASE_URL environment variable is not set" in result.stdout
+    assert "Error: DATABASE_URL is not set (environment variable or backend/.env)." in result.stdout
 
 
 def test_security_still_fails_fast_without_secret_key():

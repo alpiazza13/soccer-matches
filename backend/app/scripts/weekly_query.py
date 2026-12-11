@@ -16,7 +16,7 @@ def run_weekly_query():
     # Refuse to fall back to the default local SQLite file: DATABASE_URL must be
     # set, in the environment (the GitHub Actions job) or in backend/.env.
     if not get_settings().is_set("database_url"):
-        print("Error: DATABASE_URL environment variable is not set.")
+        print("Error: DATABASE_URL is not set (environment variable or backend/.env).")
         sys.exit(1)
 
     db = SessionLocal()
