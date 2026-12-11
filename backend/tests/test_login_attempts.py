@@ -9,9 +9,10 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.main import app
-from app.models import LoginAttempt
+from app.models import LoginAttempt, User
 from app.services import login_attempts
 from app.services.login_attempts import LoginLimits, retry_after_seconds
+from app.utils.security import hash_password
 from app.utils.time_provider import get_utc_clock
 from tests.conftest import MockDatetimeProvider
 
@@ -97,11 +98,31 @@ def test_unknown_emails_are_counted(client_with_db, db_session, clock):
     assert login(client_with_db, UNKNOWN).status_code == 429
 
 
-def test_email_case_shares_one_counter(client_with_db, db_session, clock):
-    fail(client_with_db, "Someone@Example.com", 3)
-    fail(client_with_db, "someone@example.com", 2)
-    assert rows(db_session, "someone@example.com") == 5
-    assert login(client_with_db, "SOMEONE@example.com").status_code == 429
+def test_case_variant_account_cannot_reset_anothers_count(client_with_db, db_session, clock):
+    """Sign-up lowercases only the domain, so `Bob@x.com` and `bob@x.com` can be two
+    accounts. Signing in to one must not clear the other's failures (counted by the
+    email exactly as typed, since login looks it up exactly as typed)."""
+    password = "attacker-password-123"
+    db_session.add_all([
+        User(email="Bob@example.com", hashed_password=hash_password("victims-password-123")),
+        User(email="bob@example.com", hashed_password=hash_password(password)),
+    ])
+    db_session.commit()
+
+    fail(client_with_db, "Bob@example.com", 4)
+    assert login(client_with_db, "bob@example.com", password).status_code == 200
+    fail(client_with_db, "Bob@example.com", 1)
+
+    assert rows(db_session, "Bob@example.com") == 5
+    assert login(client_with_db, "Bob@example.com").status_code == 429
+
+
+def test_case_variants_are_counted_separately(client_with_db, db_session, clock):
+    """A variant that matches no account never reaches a password check, so it
+    needs no shared count."""
+    fail(client_with_db, "Someone@Example.com", 5)
+    assert login(client_with_db, "Someone@Example.com").status_code == 429
+    assert login(client_with_db, "someone@example.com").status_code == 401
 
 
 def test_other_emails_are_not_affected(client_with_db, clock, session_test_user):

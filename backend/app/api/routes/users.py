@@ -75,7 +75,8 @@ def login_for_access_token(
     if len(form_data.username) > MAX_EMAIL_LENGTH:
         raise _invalid_credentials()
 
-    email = login_attempts.normalize_email(form_data.username)
+    # Exactly as typed, like the account lookup below (ADR-0008).
+    email = form_data.username
     now = clock.now()
     limits = login_attempts.LoginLimits(
         max_failures=settings.login_max_failures,

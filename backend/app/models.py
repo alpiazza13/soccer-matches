@@ -114,6 +114,6 @@ class LoginAttempt(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String, nullable=False)  # lowercased
+    email: Mapped[str] = mapped_column(String, nullable=False)  # the username exactly as typed
     ip: Mapped[str | None] = mapped_column(String, nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

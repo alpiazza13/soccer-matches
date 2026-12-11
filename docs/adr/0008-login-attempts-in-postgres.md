@@ -7,11 +7,12 @@
 `POST /token` had no brute-force protection: anyone could try passwords for an email as fast as the API answered (#12). The API runs on AWS Lambda behind API Gateway. Several instances can run at once, each with its own memory, and an instance's memory is lost when it's replaced (cold start). The project runs on free or near-free tiers.
 
 ## Decision
-Failed sign-ins are rows in a Postgres table, `login_attempts` (email lowercased, optional IP, timezone-aware time), indexed on `(email, attempted_at)` for the count and on `attempted_at` for the clean-up. Every instance reads the same rows.
+Failed sign-ins are rows in a Postgres table, `login_attempts` (email exactly as typed, optional IP, timezone-aware time), indexed on `(email, attempted_at)` for the count and on `attempted_at` for the clean-up. Every instance reads the same rows.
 
 - After `LOGIN_MAX_FAILURES` (5) failures for one email within `LOGIN_WINDOW_MINUTES` (15), `/token` answers `429` with `Retry-After` until the oldest failure that counts ages out. The correct password is refused too.
 - Each attempt's row is written and committed **before** the password check, then the email's other rows are counted. This makes simultaneous attempts count against each other: with "count, check, then write", 20 guesses sent at once would all see 0 failures and all be checked. Over the limit, the row is deleted again, so refused attempts don't extend the block. On success, all of the email's rows are deleted.
 - Unknown emails are counted the same way, so a `429` doesn't show whether an account exists.
+- The email is counted exactly as typed, not lowercased (a deviation from #12, found in review). Sign-up lowercases only the domain and login looks emails up exactly, so `Bob@x.com` and `bob@x.com` can be two accounts. With a shared lowercase count, the owner of `bob@x.com` could make 4 guesses against `Bob@x.com`, sign in to their own account to clear the count, and repeat forever; their failures would also lock out the other account. An exact key is safe because a case variant matches no account and never reaches a password check. If login ever ignores case, the lookup and the count must change together.
 - Each failure deletes rows older than a day, so no scheduled cleanup is needed. The window is limited to a day for that reason.
 - Counting is per email only. The IP is stored, but nothing is limited by it.
 

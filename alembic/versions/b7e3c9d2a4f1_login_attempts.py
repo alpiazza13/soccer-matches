@@ -5,7 +5,7 @@ Revises: aa4f28ec7f28
 Create Date: 2026-12-11
 
 Upgrade creates the empty table `login_attempts` (one row per failed sign-in,
-by lowercased email) and two indexes: (email, attempted_at), which the route
+by email exactly as typed) and two indexes: (email, attempted_at), which the route
 uses to count an email's recent failures, and attempted_at, for the delete of
 rows older than a day that runs on each failure (issue #12, ADR-0008).
 

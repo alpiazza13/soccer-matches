@@ -6,7 +6,10 @@ same count and cold starts don't reset it. The route calls `start_attempt()`
 before checking the password:
 
 1. It writes this attempt's row and commits, then counts the email's rows within
-   the window, its own included. Writing first means two requests at the same
+   the window, its own included. The email is the username exactly as typed:
+   login looks accounts up exactly, and sign-up keeps the case before the `@`,
+   so `Bob@x.com` and `bob@x.com` can be two accounts. A shared lowercase count
+   would let one of them clear the other's failures by signing in. Writing first means two requests at the same
    moment each see the other: of a burst of 20 guesses, at most `max_failures`
    get their password checked (the k-th to commit sees at least k rows).
 2. Over the limit: the row is deleted again (a refused attempt doesn't extend
@@ -40,11 +43,6 @@ class LoginBlocked(Exception):
 class LoginLimits:
     max_failures: int
     window: timedelta
-
-
-def normalize_email(username: str) -> str:
-    """The key failures are counted under: `Foo@Example.com` and `foo@example.com` share one."""
-    return username.lower()
 
 
 def _as_utc(value: datetime) -> datetime:
