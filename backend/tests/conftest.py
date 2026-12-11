@@ -6,6 +6,7 @@ import pytest
 from unittest.mock import Mock, MagicMock
 from datetime import datetime
 import itertools
+from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
@@ -19,6 +20,7 @@ from app.schemas import CompetitionSchema, TeamSchema, MatchSchema, ScoreSchema,
 from fastapi.testclient import TestClient
 from app.main import app, get_db
 from app.config import Settings, get_settings
+from tests.postgres_test_db import prepare_postgres_test_database
 
 
 class MockTimeProvider(TimeProvider):
@@ -210,8 +212,38 @@ def sample_match() -> MatchSchema:
         score=score
     )
 
-# Create a single engine for the test session
-test_engine = create_engine("sqlite:///./test_db.sqlite", connect_args={"check_same_thread": False})
+# One engine for the whole test session. By default a SQLite file; with TEST_DATABASE_URL, a
+# local Postgres, in this branch's own database `test_<branch>` (see postgres_test_db.py).
+_test_database_url = os.environ.get("TEST_DATABASE_URL")
+if _test_database_url is not None:
+    if not _test_database_url:
+        raise RuntimeError("TEST_DATABASE_URL is set but empty: give a postgresql:// URL, or unset it to use SQLite.")
+    # Sessions in UTC, like production (Supabase), whatever the local server's own time zone.
+    test_engine = create_engine(
+        prepare_postgres_test_database(_test_database_url, Path(__file__).parent),
+        connect_args={"options": "-c timezone=UTC"},
+    )
+else:
+    test_engine = create_engine("sqlite:///./test_db.sqlite", connect_args={"check_same_thread": False})
+
+
+def pytest_report_header(config):
+    """First lines of the output say which database the run uses (never the URL)."""
+    if test_engine.dialect.name == "sqlite":
+        return "test database: SQLite (test_db.sqlite)"
+    return f"test database: Postgres, database {test_engine.url.database}"
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip `postgres_only` tests on SQLite."""
+    if test_engine.dialect.name == "postgresql":
+        return
+    skip = pytest.mark.skip(reason="needs Postgres: set TEST_DATABASE_URL")
+    for item in items:
+        if "postgres_only" in item.keywords:
+            item.add_marker(skip)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_database():
     """Create all tables once for the entire test run."""
