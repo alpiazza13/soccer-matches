@@ -109,8 +109,9 @@ def test_read_matches_guest_access(client_with_db, persisted_match):
 def test_read_matches_pagination_and_filtering(client_with_db, persisted_match, session_test_user):
     headers = session_test_user["headers"]
     
-    res_limit = client_with_db.get("/matches", params={"limit": 0}, headers=headers)
-    assert len(res_limit.json()) == 0
+    res_limit = client_with_db.get("/matches", params={"limit": 1}, headers=headers)
+    assert res_limit.status_code == 200
+    assert len(res_limit.json()) == 1
 
     client_with_db.post(
         f"/matches/{persisted_match.external_id}/status",
@@ -129,6 +130,26 @@ def test_matches_pagination_offset(client_with_db, persisted_match, session_test
     res = client_with_db.get("/matches", params={"offset": 10}, headers=session_test_user["headers"])
     assert res.status_code == 200
     assert res.json() == []
+
+@pytest.mark.parametrize(
+    "params, field",
+    [({"limit": 0}, "limit"), ({"limit": 101}, "limit"), ({"offset": -1}, "offset")],
+)
+def test_matches_rejects_out_of_range_pagination(client_with_db, session_test_user, params, field):
+    """limit must be 1..100 and offset >= 0; the 422 uses the cleaned-up message format."""
+    res = client_with_db.get("/matches", params=params, headers=session_test_user["headers"])
+    assert res.status_code == 422
+    assert res.json()["detail"].startswith(f"Invalid {field}:")
+
+
+def test_matches_accepts_pagination_bounds(client_with_db, persisted_match, session_test_user):
+    """The edges of the allowed range still work: limit=100 and offset=0."""
+    res = client_with_db.get(
+        "/matches", params={"limit": 100, "offset": 0}, headers=session_test_user["headers"]
+    )
+    assert res.status_code == 200
+    assert len(res.json()) == 1
+
 
 class TestValidationErrorHandler:
 
@@ -167,8 +188,8 @@ class TestSyncEndpoint:
     def test_trigger_sync_requires_authentication(self, client_with_db, monkeypatch):
         """Reject unauthenticated requests without starting a sync."""
         mock_perform = MagicMock()
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
-        monkeypatch.setattr("app.main.perform_sync", mock_perform)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
 
         response = client_with_db.post("/api/matches/sync")
 
@@ -178,9 +199,9 @@ class TestSyncEndpoint:
     def test_trigger_sync_direct_execution(self, client_with_db, monkeypatch, session_test_user, override_settings):
         """Verify the endpoint executes sync directly when ENV is not 'production'."""
         mock_perform = MagicMock()
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
-        monkeypatch.setattr("app.main.perform_sync", mock_perform)
-        monkeypatch.setattr("app.main.update_sync_metadata", MagicMock())
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
+        monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", MagicMock())
         override_settings(env="local")
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
@@ -198,27 +219,27 @@ class TestSyncEndpoint:
         mock_invoke = MagicMock()
         mock_lambda.invoke = mock_invoke
         
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         override_settings(env="Production", lambda_function_name="test-sync-worker")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
         
         assert response.status_code == 200
-        assert "background" in response.json()["message"]
+        assert response.json() == {"success": True, "message": "Sync started in the background."}
         mock_invoke.assert_called_once()
         assert mock_invoke.call_args.kwargs["FunctionName"] == "test-sync-worker"
 
     def test_trigger_sync_skipped_when_fresh(self, client_with_db, monkeypatch, session_test_user):
         """Verify sync is skipped if the service says data is already fresh."""
         mock_perform = MagicMock()
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: True)
-        monkeypatch.setattr("app.main.perform_sync", mock_perform)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
+        monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
         
         assert response.status_code == 200
-        assert "already fresh" in response.json()["message"]
+        assert response.json() == {"success": True, "message": "Data is already fresh."}
         mock_perform.assert_not_called()
 
     def test_trigger_sync_lambda_failure_propagates(self, client_with_db, monkeypatch, session_test_user, override_settings):
@@ -229,10 +250,10 @@ class TestSyncEndpoint:
         
         mock_update = MagicMock()
         
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         override_settings(env="production")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
-        monkeypatch.setattr("app.main.update_sync_metadata", mock_update)
+        monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", mock_update)
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
         
@@ -245,9 +266,9 @@ class TestSyncEndpoint:
         mock_perform = MagicMock(side_effect=Exception("API Down"))
         mock_update = MagicMock()
         
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
-        monkeypatch.setattr("app.main.perform_sync", mock_perform)
-        monkeypatch.setattr("app.main.update_sync_metadata", mock_update)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
+        monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", mock_update)
         override_settings(env="local")
 
         # Mock DB methods to prevent transaction deassociation warnings
@@ -266,21 +287,52 @@ class TestSyncEndpoint:
         response = client_with_db.get("/api/matches/sync/status", headers=auth_headers(user_email))
         assert response.status_code == 200
         data = response.json()
-        assert data["last_run_at"] is None
-        assert data["is_fresh"] is False
+        assert data == {"last_run_at": None, "is_fresh": False}
 
     def test_get_sync_status_populated(self, client_with_db, monkeypatch, user_payload, auth_headers):
         """Verify status endpoint returns correct metadata."""
         fixed_now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
         
         # Mock the service helpers so we don't depend on DB state
-        monkeypatch.setattr("app.main.get_last_sync_time", lambda db, key: fixed_now)
-        monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: True)
+        monkeypatch.setattr("app.api.routes.sync.get_last_sync_time", lambda db, key: fixed_now)
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
         
         user_email = client_with_db.post("/users", json=user_payload()).json()["email"]
         response = client_with_db.get("/api/matches/sync/status", headers=auth_headers(user_email))
         assert response.status_code == 200
         data = response.json()
-        # ISO format check
-        assert "2024-01-01T12:00:00" in data["last_run_at"]
+        assert set(data) == {"last_run_at", "is_fresh"}
+        # The response model writes UTC as "Z" (it was "+00:00" before #8); both parse to the same instant.
+        assert datetime.fromisoformat(data["last_run_at"]) == fixed_now
         assert data["is_fresh"] is True
+
+
+class TestOpenAPI:
+    """The routers are wired into the app once each, under their tag."""
+
+    EXPECTED = {
+        ("POST", "/users"): "users",
+        ("POST", "/token"): "users",
+        ("GET", "/users/me"): "users",
+        ("DELETE", "/users/me"): "users",
+        ("PUT", "/users/settings"): "users",
+        ("GET", "/matches"): "matches",
+        ("POST", "/matches/{match_id}/status"): "matches",
+        ("POST", "/api/matches/sync"): "sync",
+        ("GET", "/api/matches/sync/status"): "sync",
+    }
+
+    def test_routes_have_their_router_tag(self, client: TestClient):
+        paths = client.get("/openapi.json").json()["paths"]
+        for (method, path), tag in self.EXPECTED.items():
+            assert paths[path][method.lower()]["tags"] == [tag], (method, path)
+
+    def test_each_route_registered_once(self):
+        seen = [
+            (method, route.path)
+            for route in app.routes
+            for method in getattr(route, "methods", None) or ()
+        ]
+        assert len(seen) == len(set(seen))
+        for key in self.EXPECTED:
+            assert key in seen

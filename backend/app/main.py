@@ -1,37 +1,14 @@
-from typing import List, cast
 from contextlib import asynccontextmanager
-import json
-import boto3
-
-from sqlalchemy.orm import Session
-from sqlalchemy import literal
-from sqlalchemy.exc import IntegrityError
 
 from mangum import Mangum
 
-from fastapi import FastAPI, HTTPException, Depends
-
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-
-from app.services.sync_service import get_sync_freshness, update_sync_metadata, get_last_sync_time
-from app.database import get_db
-from app.models import Match as MatchModel, User as UserModel, UserMatch as UserMatchModel
-from app.scripts.sync_db import perform_sync
-from app.schemas import (
-    MatchSchema,
-    UserCreate,
-    UserResponse,
-    UserMatchResponse,
-    UserSettingsUpdate,
-)
-from app.utils.security import hash_password, verify_password, create_access_token, get_current_user
-from app.config import Settings, get_settings
-
-
+from app.api.routes import matches, sync, users
+from app.config import get_settings
 
 
 @asynccontextmanager
@@ -55,6 +32,7 @@ app.add_middleware(
 )
 # Preflight (OPTIONS) requests are answered by CORSMiddleware above, before routing.
 
+
 @app.get("/")
 async def root():
     """Root endpoint."""
@@ -71,179 +49,10 @@ async def health_check():
     return {"status": "healthy"}
 
 
-@app.get("/matches", response_model=List[MatchSchema])
-def read_matches(
-    hide_done: bool = False, 
-    limit: int = 20, 
-    offset: int = 0, 
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user) # Now required & secure
-):
-    """
-    Return matches and check if they are 'done' for the logged-in user.
-    """
-    try:
-        user_id = cast(int, current_user.id)
-        query = db.query(MatchModel, UserMatchModel.is_done)
-        
-        query = query.outerjoin(UserMatchModel, 
-                                (MatchModel.id == UserMatchModel.match_id) & 
-                                (UserMatchModel.user_id == user_id)
-        )
-
-        if hide_done:
-            query = query.filter(
-                (UserMatchModel.is_done == False) | (UserMatchModel.is_done == None)
-            )
-
-        query = query.order_by(MatchModel.utc_date.desc()).offset(offset).limit(limit)
-
-        results = []
-        for match_obj, is_done_flag in query.all():
-            schema_data = MatchSchema.model_validate(match_obj)
-            schema_data.is_done = bool(is_done_flag)
-            results.append(schema_data)
-
-        return results
-    except Exception as e:
-        print(f"Error reading matches from DB: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
-    
-
-@app.post("/users", response_model=UserResponse)
-def create_user(user: UserCreate, db: Session = Depends(get_db)):
-    """Create a new user. Password is stored as a simple hash placeholder."""
-    existing = db.query(UserModel).filter(UserModel.email == user.email).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
-
-    hashed_pwd = hash_password(user.password)
-    new_user = UserModel(email=user.email, hashed_password=hashed_pwd, is_active=True)
-    db.add(new_user)
-    try:
-        db.commit()
-        db.refresh(new_user)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=400, detail="Email already registered")
-
-    return new_user
-
-@app.post("/token")
-def login_for_access_token(
-    form_data: OAuth2PasswordRequestForm = Depends(), 
-    db: Session = Depends(get_db)
-):
-    # Find user by email (OAuth2 uses 'username' field for the login ID)
-    user = db.query(UserModel).filter(UserModel.email == form_data.username).first()
-    
-    if not user or not verify_password(form_data.password, user.hashed_password):
-        raise HTTPException(
-            status_code=401, 
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    access_token = create_access_token(subject=user.email)
-    return {"access_token": access_token, "token_type": "bearer"}
-
-@app.post("/api/matches/sync")
-def trigger_sync(
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user),
-    settings: Settings = Depends(get_settings),
-):
-    """
-    Manually triggers a sync with the Football API to update local matches.
-    Uses Lambda for async processing if configured, otherwise executes directly.
-    """
-    try:
-        # Check freshness first to avoid unnecessary work
-        if get_sync_freshness(db, "matches_sync"):
-            return {"success": True, "message": "Data is already fresh."}
-        
-        if settings.use_lambda_for_sync:
-            # Offload to Lambda for async execution
-            lambda_client = boto3.client('lambda')
-            lambda_client.invoke(
-                FunctionName=settings.lambda_function_name,
-                InvocationType='Event',
-                Payload=json.dumps({"source": "manual_api_trigger"})
-            )
-            return {"success": True, "message": "Sync started in the background."}
-        else:
-            # Direct execution (local development or testing)
-            perform_sync(db, source="manual_api_trigger")
-            return {"success": True, "message": "Database synced successfully"}
-    
-    except Exception as e:
-        db.rollback()
-        update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
-        print(f"Manual sync failed: {e}")
-        raise HTTPException(status_code=500, detail="Failed to sync with Football API. Check server logs.")
-
-@app.get("/api/matches/sync/status")
-def get_sync_status(db: Session = Depends(get_db)):
-    last_sync = get_last_sync_time(db, "matches_sync")
-    return {
-        "last_run_at": last_sync,
-        "is_fresh": get_sync_freshness(db, "matches_sync")
-    }
-
-@app.get("/users/me", response_model=UserResponse)
-def read_user_me(current_user: UserModel = Depends(get_current_user)):
-    """
-    Fetch the current user's profile using their JWT token.
-    """
-    return current_user
-
-@app.delete("/users/me")
-def delete_user(
-    db: Session = Depends(get_db), 
-    current_user: UserModel = Depends(get_current_user)
-):
-    db.delete(current_user) 
-    db.commit()
-    return {"message": "Account deleted successfully"}
-
-@app.put("/users/settings", response_model=UserResponse)
-def update_user_settings(
-    settings: UserSettingsUpdate, 
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user)
-):
-    """Update user preferences like hide_scores securely."""
-    current_user.hide_scores = settings.hide_scores
-    
-    db.commit()
-    db.refresh(current_user)
-    return current_user
-
-@app.post("/matches/{match_id}/status", response_model=UserMatchResponse)
-def toggle_match_done(
-    match_id: int, 
-    is_done: bool, 
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user) # Securely identified
-):
-    """Mark a match as done for a given user. `match_id` is the external_id."""
-    match = db.query(MatchModel).filter(MatchModel.external_id == match_id).first()
-    if not match:
-        raise HTTPException(status_code=404, detail="Match not found")
-
-    user_match = db.query(UserMatchModel).filter(
-        UserMatchModel.user_id == current_user.id, 
-        UserMatchModel.match_id == match.id
-    ).first()
-
-    if user_match:
-           user_match.is_done = is_done
-    else:
-        user_match = UserMatchModel(user_id=current_user.id, match_id=match.id, is_done=is_done)
-        db.add(user_match)
-
-    db.commit()
-    return UserMatchResponse(user_id=cast(int, current_user.id), match_id=match_id, is_done=is_done)
+# Routes by area: app/api/routes/{users,matches,sync}.py. Auth is per route (see app/api/deps.py).
+app.include_router(users.router)
+app.include_router(matches.router)
+app.include_router(sync.router)
 
 
 @app.exception_handler(RequestValidationError)

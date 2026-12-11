@@ -1,5 +1,7 @@
 import pytest
 
+from app.schemas import Token
+
 def test_login_success(client_with_db, session_test_user):
     """Test successful login with existing session user."""
     email = session_test_user["email"]
@@ -9,8 +11,10 @@ def test_login_success(client_with_db, session_test_user):
     response = client_with_db.post("/token", data={"username": email, "password": password})
     assert response.status_code == 200
     data = response.json()
-    assert "access_token" in data
-    assert data["token_type"] == "bearer"
+    assert set(data) == {"access_token", "token_type"}
+    token = Token.model_validate(data)
+    assert token.access_token
+    assert token.token_type == "bearer"
 
 def test_login_invalid_credentials(client_with_db, session_test_user):
     """Test login failure with wrong password for existing session user."""

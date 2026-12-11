@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app, get_db
+from app.main import app
+from app.database import get_db
 from app.schemas import UserResponse, UserMatchResponse, UserCreate
 from tests.conftest import auth_headers
 
@@ -123,7 +124,7 @@ def test_delete_user_success(client_with_db, user_payload, auth_headers):
     
     res = client_with_db.delete("/users/me", headers=auth_headers(email))
     assert res.status_code == 200
-    assert res.json()["message"] == "Account deleted successfully"
+    assert res.json() == {"message": "Account deleted successfully"}
 
     verify_res = client_with_db.get("/users/me", headers=auth_headers(email))
     assert verify_res.status_code == 401
