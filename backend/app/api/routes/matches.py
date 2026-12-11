@@ -4,8 +4,9 @@ from typing import List, cast
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import CurrentUser, DbSession
-from app.models import Match as MatchModel, UserMatch as UserMatchModel
+from app.models import Match as MatchModel
 from app.schemas import MatchSchema, UserMatchResponse
+from app.services.matches import matches_page_query
 from app.services.user_matches import set_match_done
 
 router = APIRouter(tags=["matches"])
@@ -21,20 +22,7 @@ def read_matches(
 ):
     """Return matches, newest first, with the current user's `is_done` state."""
     try:
-        user_id = cast(int, current_user.id)
-        query = db.query(MatchModel, UserMatchModel.is_done)
-
-        query = query.outerjoin(
-            UserMatchModel,
-            (MatchModel.id == UserMatchModel.match_id) & (UserMatchModel.user_id == user_id),
-        )
-
-        if hide_done:
-            query = query.filter(
-                (UserMatchModel.is_done == False) | (UserMatchModel.is_done == None)
-            )
-
-        query = query.order_by(MatchModel.utc_date.desc()).offset(offset).limit(limit)
+        query = matches_page_query(db, cast(int, current_user.id), hide_done, limit, offset)
 
         results = []
         for match_obj, is_done_flag in query.all():
