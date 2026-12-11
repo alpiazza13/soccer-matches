@@ -13,10 +13,11 @@ from tests.isolated_process import REPO_ROOT
 COMPOSE = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text())
 
 # Tracked in frontend/ but deliberately not mounted: the image builds node_modules from the
-# package files, and the rest isn't needed to run `next dev`.
+# package files, and the rest isn't needed to run `next dev` (the component tests, `tests/` and
+# `vitest.config.mts`, run on the host with `npm test`).
 FRONTEND_NOT_MOUNTED = {
     ".gitignore", ".nvmrc", "README.md", "package.json", "package-lock.json",
-    "Dockerfile.dev", "Dockerfile.dev.dockerignore",
+    "Dockerfile.dev", "Dockerfile.dev.dockerignore", "tests", "vitest.config.mts",
 }
 
 
