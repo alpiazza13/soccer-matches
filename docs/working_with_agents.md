@@ -16,6 +16,8 @@ Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
 
+`ci.yml` can also be called by another workflow (`workflow_call`): the backend deploy (`deploy-backend.yml`) runs its `backend` job before deploying, so a change to that job changes both. Agents never trigger the deploy; you run and approve it ([github_actions_deploy.md](hosting/github_actions_deploy.md)).
+
 **Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
 1. GitHub → the repo → **Settings** → in the sidebar, **Rules → Rulesets** → **New ruleset → New branch ruleset**. (**Settings → Branches → Add branch ruleset** opens the same form.)
 2. **Ruleset name**: `main`. **Enforcement status**: Active.
