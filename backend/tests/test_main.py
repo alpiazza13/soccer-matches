@@ -142,6 +142,12 @@ def test_matches_rejects_out_of_range_pagination(client_with_db, session_test_us
     assert res.json()["detail"].startswith(f"Invalid {field}:")
 
 
+def test_matches_unauthenticated_is_401_before_validation(client_with_db):
+    """Auth runs before query validation: no token and a bad limit still gets 401, not 422."""
+    res = client_with_db.get("/matches", params={"limit": 0})
+    assert res.status_code == 401
+
+
 def test_matches_accepts_pagination_bounds(client_with_db, persisted_match, session_test_user):
     """The edges of the allowed range still work: limit=100 and offset=0."""
     res = client_with_db.get(

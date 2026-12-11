@@ -149,7 +149,7 @@ The sync freshness key is `matches_sync`. Freshness defaults to a five-minute wi
 - Production: invokes the configured Lambda asynchronously with event payload `{ "source": "manual_api_trigger" }`.
 - Exception: rolls back, records `FAILED` metadata, and returns `500`.
 
-`POST /api/matches/sync` returns `{ "success": true, "message": ... }` (`SyncTriggerResponse`). `GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, plus the current freshness boolean (`SyncStatusResponse`). The timestamp is ISO 8601 with UTC written as `Z`, e.g. `2024-01-01T12:00:00.123456Z`.
+`POST /api/matches/sync` returns `{ "success": true, "message": ... }` (`SyncTriggerResponse`). `GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, plus the current freshness boolean (`SyncStatusResponse`). The timestamp is ISO 8601. On Postgres it comes back timezone-aware and is written with `Z` for UTC, e.g. `2024-01-01T12:00:00.123456Z`; a local SQLite database drops the timezone, so it has no suffix there.
 
 ### Validation error behavior
 

@@ -197,7 +197,7 @@ def test_update_user_settings_user_not_found(client_with_db, auth_headers):
 def test_unverified_user_access(client_with_db, user_payload, auth_headers):
     """
     Test if unverified users are blocked. 
-    Note: You'll need to update get_current_user in main.py to enforce this.
+    Note: You'll need to update get_current_user in app/utils/security.py to enforce this.
     """
     email = "unverified@example.com"
     # By default, is_verified is False
