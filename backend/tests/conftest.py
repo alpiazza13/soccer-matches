@@ -8,7 +8,7 @@ from datetime import datetime
 import itertools
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 from app.database import Base
 
@@ -227,6 +227,17 @@ if _test_database_url is not None:
 else:
     test_engine = create_engine("sqlite:///./test_db.sqlite", connect_args={"check_same_thread": False})
 
+    # SAVEPOINTs on SQLite (db_session uses them): the pysqlite driver delays BEGIN on its own,
+    # so a RELEASE SAVEPOINT would commit for real and rows would leak between tests. SQLAlchemy's
+    # documented fix: turn off the driver's transaction handling and emit BEGIN ourselves.
+    @event.listens_for(test_engine, "connect")
+    def _sqlite_no_driver_transactions(dbapi_connection, connection_record):
+        dbapi_connection.isolation_level = None
+
+    @event.listens_for(test_engine, "begin")
+    def _sqlite_emit_begin(conn):
+        conn.exec_driver_sql("BEGIN")
+
 
 def pytest_report_header(config):
     """First lines of the output say which database the run uses (never the URL)."""
@@ -256,12 +267,17 @@ def setup_test_database():
 
 @pytest.fixture(scope="function")
 def db_session():
-    """Each test gets its own transaction on the test_engine."""
+    """Each test gets its own transaction on the test_engine, rolled back at the end.
+
+    SQLAlchemy's recipe for test suites ("Joining a Session into an External Transaction"):
+    with `create_savepoint`, the session's own commit()/rollback() (and the code under test's,
+    e.g. perform_sync()) only end a SAVEPOINT inside the test's transaction. Without it, a
+    rollback() would end the outer transaction, and later writes would be committed for real.
+    """
     connection = test_engine.connect()
     transaction = connection.begin()
-    
-    # Bind the session to the connection we just opened
-    session = Session(bind=connection)
+
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
 
     yield session
 

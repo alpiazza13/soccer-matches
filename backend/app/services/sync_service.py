@@ -31,3 +31,7 @@ def get_last_sync_time(db: Session, sync_key: str) -> datetime | None:
     sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
     return sync_meta.last_run_at if sync_meta else None
 
+def get_last_sync_status(db: Session, sync_key: str) -> str | None:
+    """IN_PROGRESS, SUCCESS, PARTIAL (some matches skipped) or FAILED; None if never run."""
+    sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
+    return sync_meta.status if sync_meta else None
