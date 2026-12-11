@@ -180,7 +180,7 @@ A competition has a one-to-many `matches` relationship.
 - `home_team_id` and `away_team_id`: foreign keys to `teams.id`.
 - `competition_id`: foreign key to `competitions.id`.
 - `score`: JSON score payload.
-- `created_at`: UTC timestamp default.
+- `created_at`: set to the current UTC time when the row is inserted (by the ORM or by the sync's Core `insert()`); the upsert never changes it. `DateTime` without a time zone, so it holds UTC wall-clock time.
 
 A match belongs to one competition and has home/away team relationships. It can have many `UserMatch` rows.
 
@@ -203,7 +203,7 @@ This is the per-user join table:
 - `match_id`: required foreign key to `matches.id`.
 - `is_done`: completion flag, default `false`.
 - `notes`: nullable future-facing text field.
-- `last_updated`: timestamp with an update default/on-update expression.
+- `last_updated`: set to the current UTC time on insert and on every UPDATE of the row. The toggle route loads the row before setting `is_done`, so re-sending the same status issues no UPDATE and leaves `last_updated` alone: it means "status last changed". Not returned by the API.
 
 The current API exposes completion state but does not expose or edit `notes`.
 
@@ -402,6 +402,7 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `conftest.py` defines test engines, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers successful login and invalid credentials.
 - `test_football_api.py` covers token requirements, competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
+- `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering, validation formatting, sync execution modes, sync freshness, Lambda failures, and status responses.
 - `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
 - `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, database failures, event-source routing, session cleanup, sync success/failure metadata, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`.
