@@ -50,6 +50,19 @@
 2. From root of project, run `alembic revision --autogenerate -m "your_message"`
 3. Run `alembic upgrade head`
 
+### Testing a migration locally before production
+Run it on a throwaway database first, never on Supabase. With the test Postgres from [local_testing.md](local_testing.md#against-postgres) running:
+```
+docker exec test-postgres psql -U postgres -c "CREATE DATABASE migration_check"
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/migration_check venv/bin/alembic upgrade head
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/migration_check venv/bin/alembic check
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/migration_check venv/bin/alembic downgrade -1
+docker exec test-postgres psql -U postgres -c "DROP DATABASE migration_check"
+```
+(from the repo root). `PYTHON_DOTENV_DISABLED=1` keeps Alembic from reading `backend/.env`, so it can only reach the URL on the line. `alembic check` should print `No new upgrade operations detected.`: the migrations build exactly what `models.py` describes. `backend/tests/test_migrations.py` does all of this on every test run (SQLite, and Postgres with `TEST_DATABASE_URL`); add a case there for a migration that changes data.
+
+Before applying a migration to production, `alembic current` against it (owner only) shows which revision it's at; it should be the new migration's `down_revision`.
+
 ## Resetting Alembic History and Rebuilding Database
 ### Step 1: Clear out the old version files
 
