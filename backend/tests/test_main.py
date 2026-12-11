@@ -355,3 +355,50 @@ class TestOpenAPI:
         assert len(seen) == len(set(seen))
         for key in self.EXPECTED:
             assert key in seen
+
+
+class TestOpenAPISchemaMatchesResponses:
+    """The frontend types are generated from /openapi.json (scripts/gen-api-types.sh), so the
+    schema must describe what the API really sends: alias names, and every field it always writes
+    marked required."""
+
+    @staticmethod
+    def _schemas(client: TestClient) -> dict:
+        return client.get("/openapi.json").json()["components"]["schemas"]
+
+    def test_schema_keys_are_the_keys_a_match_response_has(self, client_with_db, persisted_match, session_test_user):
+        schemas = self._schemas(client_with_db)
+        match = client_with_db.get("/matches", headers=session_test_user["headers"]).json()[0]
+
+        def check(name: str, body: dict):
+            schema = schemas[name]
+            # Every key the API sends is in the schema, and every required one is sent.
+            assert set(schema["required"]) <= set(body), name
+            assert set(body) <= set(schema["properties"]) or schema.get("additionalProperties"), name
+
+        check("MatchSchema", match)
+        check("TeamSchema", match["home_team"])
+        check("CompetitionSchema", match["competition"])
+        check("ScoreSchema", match["score"])
+        check("ScoreValues", match["score"]["fullTime"])
+
+    def test_external_ids_use_the_alias(self, client: TestClient):
+        schemas = self._schemas(client)
+        for name in ("MatchSchema", "TeamSchema", "CompetitionSchema"):
+            props = schemas[name]["properties"]
+            assert "external_id" in props, name
+            assert "match_id" not in props and "id" not in props, name
+
+    def test_fields_with_defaults_are_required_in_responses(self, client: TestClient):
+        schemas = self._schemas(client)
+        assert "is_done" in schemas["MatchSchema"]["required"]
+        assert {"short_name", "tla"} <= set(schemas["TeamSchema"]["required"])
+        assert {"winner", "halfTime"} <= set(schemas["ScoreSchema"]["required"])
+        assert set(schemas["ScoreValues"]["required"]) == {"home", "away"}
+        # No model was split into -Input/-Output variants by the setting.
+        assert not any(name.endswith(("-Input", "-Output")) for name in schemas)
+
+    def test_request_bodies_keep_their_optional_fields(self, client: TestClient):
+        # The setting is only on response schemas: OAuth2's optional form fields stay optional.
+        body = self._schemas(client)["Body_login_for_access_token_token_post"]
+        assert set(body["required"]) == {"username", "password"}

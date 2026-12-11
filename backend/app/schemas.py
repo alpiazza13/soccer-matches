@@ -3,6 +3,12 @@ from datetime import datetime
 from app.models import Match, Team, Competition
 from pydantic import EmailStr
 
+# Config for schemas sent in responses. The serializer always writes a field that has a default
+# (`is_done`, `short_name`, …), so the OpenAPI schema marks it required. The frontend types are
+# generated from that schema (scripts/gen-api-types.sh): without this, `is_done` would be typed as
+# optional although every response has it. Validation is unchanged: the default still applies.
+RESPONSE_SCHEMA = ConfigDict(json_schema_serialization_defaults_required=True)
+
 class TeamSchema(BaseModel):
     """Data structure for Teams."""
     id: int = Field(alias=Team.external_id.key)
@@ -10,7 +16,7 @@ class TeamSchema(BaseModel):
     short_name: str| None = None
     tla: str| None = None
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
 class CompetitionSchema(BaseModel):
     """Data structure for Competitions."""
@@ -18,13 +24,13 @@ class CompetitionSchema(BaseModel):
     name: str
     code: str
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
 class ScoreValues(BaseModel):
     """Sub-structure for actual score numbers."""
     home: int | None = None
     away: int | None = None
-    model_config = ConfigDict(from_attributes=True, extra='allow')
+    model_config = ConfigDict(from_attributes=True, extra='allow', **RESPONSE_SCHEMA)
 
 class ScoreSchema(BaseModel):
     """Structured score data with 'extra=allow' for API flexibility."""
@@ -34,7 +40,7 @@ class ScoreSchema(BaseModel):
     halfTime: ScoreValues | None = None
 
     # if the API adds new fields, Pydantic will still accept them in _extract_match_info and store them in the object
-    model_config = ConfigDict(from_attributes=True, extra='allow')
+    model_config = ConfigDict(from_attributes=True, extra='allow', **RESPONSE_SCHEMA)
 
 class MatchSchema(BaseModel):
     """
@@ -50,7 +56,7 @@ class MatchSchema(BaseModel):
     score: ScoreSchema
     is_done: bool = False 
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
 
 class UserCreate(BaseModel):
