@@ -75,11 +75,7 @@ async def root():
     return {
         "message": "Soccer Match Tracker API",
         "version": "1.0.0",
-        "endpoints": {
-            "/health": "Health check",
-            "/api/test-fetch": "Test fetching matches from Football Data API",
-            "/api/matches": "Fetch matches (query params: competition, date_from, date_to)"
-        }
+        "docs": "/docs",
     }
 
 
