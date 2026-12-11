@@ -16,8 +16,9 @@ Soccer Matches ("Matches Queue") is a FastAPI + SQLAlchemy backend (`backend/`),
 Run from the repo root (the main folder or a worktree) unless noted. The Python virtualenv is `venv/` at the root; in a worktree it's a link to the main folder's.
 - Backend tests: `cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q` (one file: add `tests/test_main.py`). The variables turn off `backend/.env` loading entirely, so no real token or database can be used, and the command also works on a fresh clone.
 - Backend tests against Postgres (production's database; CI runs both): start a throwaway server once with `docker run --rm -d --name test-postgres -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:16`, then add `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres` to the test command. `conftest.py` refuses any host but `localhost`, `127.0.0.1` or `postgres` (and any query string), and uses its own database `test_<branch>` on that server (created if missing), so parallel worktrees don't drop each other's tables. Tests marked `postgres_only` are skipped on SQLite.
-- Frontend lint: `cd frontend && npm run lint`. **It reports 4 errors already on `main`.** Don't add new ones; fixing those 4 is a separate task (#16). Until then CI runs lint without blocking.
+- Frontend lint: `cd frontend && npm run lint`. **It reports 2 errors already on `main`** (`MatchCard.tsx`, `UserContext.tsx`). Don't add new ones; fixing those 2 is a separate task (#16). Until then CI runs lint without blocking.
 - Frontend types: `cd frontend && npx tsc --noEmit`.
+- API types: `cd frontend && npm run gen:api` regenerates `frontend/types/api.ts` from the backend's OpenAPI schema (`scripts/gen-api-types.sh`; safe variables built in, no server or database). CI fails if the committed file is out of date.
 - Frontend build (CI runs it; worth running locally when a change touches build config or dependencies): `cd frontend && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build`.
 - Workflow lint (when a change touches `.github/workflows/`): `actionlint` from the repo root (needs `brew install actionlint`; checks every workflow, including the shell in `run:` steps with shellcheck). CI doesn't run it.
 - Secret scan: `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (needs `brew install gitleaks`; prints only rule ID, file, line, commit and fingerprint, never values). The git hooks in `.githooks/` run the same script on every commit and push once `core.hooksPath` is set, which `scripts/worktree.sh new` does.
@@ -26,6 +27,7 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 
 ## Every change
 - Backend tests pass, `tsc` is clean, and lint has no new errors, locally and in CI on the PR.
+- API change (a route, its parameters, or a schema in `backend/app/schemas.py`) → run `npm run gen:api` in `frontend/` and commit `frontend/types/api.ts`. Frontend code calls the backend through `frontend/lib/api.ts`, never a bare `fetch`.
 - New backend logic gets pytest tests in `backend/tests/`. Mock the football API and use the existing fixtures.
 - Update the docs **in the same change**: the affected sections of `docs/CODEBASE.md`, and the how-to docs under `docs/backend`, `docs/frontend` or `docs/hosting` if commands or setup changed.
 - A significant or hard-to-reverse decision gets a new ADR in `docs/adr/` (copy `0000-template.md`).

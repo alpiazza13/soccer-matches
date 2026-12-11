@@ -125,7 +125,7 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      # Non-blocking until the 4 lint errors already on main are fixed (issue #16): the step shows as
+      # Non-blocking until the 2 lint errors already on main are fixed (issue #16): the step shows as
       # failed with its output in the log, but the job stays green. #16 removes continue-on-error.
       - name: Lint (non-blocking until #16)
         continue-on-error: true
