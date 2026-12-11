@@ -14,13 +14,17 @@ Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
 
-**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. To set it up once (GitHub lists a check only after it has run at least once, e.g. on the PR that added CI):
-1. GitHub → the repo → **Settings → Branches** → **Add branch ruleset** (or "Add classic branch protection rule") for `main`.
-2. Turn on **Require status checks to pass**, and add `backend` and `frontend`.
-3. Leave "Require branches to be up to date before merging" off (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
-4. Save. Check: an open PR with a failing check shows Merge as blocked.
+**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
+1. GitHub → the repo → **Settings** → in the sidebar, **Rules → Rulesets** → **New ruleset → New branch ruleset**. (**Settings → Branches → Add branch ruleset** opens the same form.)
+2. **Ruleset name**: `main`. **Enforcement status**: Active.
+3. **Bypass list** → Add bypass → **Repository admin** (Always allow). Without this, rulesets block admins too: no emergency merges, and no direct pushes to `main` (which nobody should do anyway: CLAUDE.md).
+4. **Target branches** → Add target → **Include default branch**.
+5. **Rules**: keep the defaults (Restrict deletions, Block force pushes). Tick **Require status checks to pass** → **Add checks** → `backend` and `frontend` (source: GitHub Actions). Leave **Require branches to be up to date before merging** unticked (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
+6. **Create**. Check: `gh api repos/{owner}/{repo}/rules/branches/main` lists a `required_status_checks` rule (it printed `[]` before), and an open PR with a failing check shows Merge as blocked, with only the admin bypass left.
 
-As the repo admin you can still bypass it in an emergency; say why in the PR when you do.
+When you bypass in an emergency, say why in the PR.
+
+(The older "Add classic branch protection rule" works too and lets admins bypass by default, but rulesets are what GitHub now recommends and can be inspected with the command in step 6.)
 
 ## Parallel sessions
 Several `/implement` sessions can run at once. Start each one in the main folder; it creates its own worktree in Phase 3. The main folder stays on `main`; `/ask` sessions can run there at the same time.
