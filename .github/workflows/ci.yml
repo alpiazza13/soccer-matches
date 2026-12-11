@@ -102,6 +102,26 @@ jobs:
       - name: Install
         run: npm ci
 
+      # types/api.ts is generated from the backend's OpenAPI schema (issue #13), which needs the
+      # backend's packages. Regenerating must change nothing: otherwise an API change was committed
+      # without `npm run gen:api`.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend packages (for the OpenAPI schema)
+        run: pip install -r ../backend/requirements.txt
+
+      - name: Generated API types are up to date
+        run: |
+          npm run gen:api
+          git diff --exit-code types/api.ts || {
+            echo "::error file=frontend/types/api.ts::Out of date with the backend's OpenAPI schema. Run 'npm run gen:api' in frontend/ and commit the result."
+            exit 1
+          }
+
       - name: Type check
         run: npx tsc --noEmit
 
