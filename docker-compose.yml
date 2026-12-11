@@ -26,7 +26,7 @@ x-backend: &backend
   environment: &backend-env
     PYTHON_DOTENV_DISABLED: "1"
     DATABASE_URL: postgresql://postgres:postgres@db:5432/matches
-    SECRET_KEY: compose-dev-only
+    SECRET_KEY: compose-dev-only-signing-key-not-a-secret  # 32+ bytes, or PyJWT warns on every token
     ENV: local
   volumes:
     - ./backend/app:/repo/backend/app
@@ -95,6 +95,7 @@ services:
       - ./frontend/app:/app/app
       - ./frontend/components:/app/components
       - ./frontend/context:/app/context
+      - ./frontend/lib:/app/lib
       - ./frontend/types:/app/types
       - ./frontend/public:/app/public
       - ./frontend/next.config.ts:/app/next.config.ts:ro
