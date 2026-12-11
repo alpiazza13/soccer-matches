@@ -146,11 +146,11 @@ The list endpoint uses the same user-specific row to populate `MatchSchema.is_do
 The sync freshness key is `matches_sync`. Freshness defaults to a five-minute window. `POST /api/matches/sync` first checks freshness:
 
 - Fresh: returns success with `Data is already fresh.`
-- Local/non-production: calls `perform_sync` synchronously.
+- Local/non-production: calls `perform_sync` synchronously. It answers `Database synced successfully` even when that sync skipped matches or failed (`perform_sync` handles its own errors); the outcome is in `GET /api/matches/sync/status`.
 - Production: invokes the configured Lambda asynchronously with event payload `{ "source": "manual_api_trigger" }`.
 - Exception: rolls back, records `FAILED` metadata, and returns `500`.
 
-`POST /api/matches/sync` returns `{ "success": true, "message": ... }` (`SyncTriggerResponse`). `GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, plus the current freshness boolean (`SyncStatusResponse`). The timestamp is ISO 8601 with the offset the database returns: Postgres converts it to the session's timezone (UTC on Supabase by default, so `2024-01-01T12:00:00.123456Z`; a local Postgres in New York gives e.g. `…-04:00`), and a local SQLite database drops the timezone, so it has no suffix there. Pydantic writes a UTC offset as `Z`; before the router split, FastAPI wrote it as `+00:00`.
+`POST /api/matches/sync` returns `{ "success": true, "message": ... }` (`SyncTriggerResponse`). `GET /api/matches/sync/status` returns the last metadata timestamp, or `null` when no record exists, the current freshness boolean, and `status`, how the last sync ended (`IN_PROGRESS`, `SUCCESS`, `PARTIAL`, `FAILED`, or `null`) (`SyncStatusResponse`). It stays public, so it doesn't include `last_error`, which can hold database error text. The timestamp is ISO 8601 with the offset the database returns: Postgres converts it to the session's timezone (UTC on Supabase by default, so `2024-01-01T12:00:00.123456Z`; a local Postgres in New York gives e.g. `…-04:00`), and a local SQLite database drops the timezone, so it has no suffix there. Pydantic writes a UTC offset as `Z`; before the router split, FastAPI wrote it as `+00:00`.
 
 ### Validation error behavior
 
@@ -219,8 +219,8 @@ The current API exposes completion state but does not expose or edit `notes`.
 
 - `sync_key`: unique synchronization name.
 - `last_run_at`: required timestamp.
-- `status`: optional state such as `IN_PROGRESS`, `SUCCESS`, or `FAILED`.
-- `last_error`: optional failure text.
+- `status`: optional state: `IN_PROGRESS`, `SUCCESS`, `PARTIAL` (the sync finished but skipped some matches), or `FAILED`.
+- `last_error`: optional text: the failure for `FAILED`; for `PARTIAL`, `Skipped <n> of <total> matches: [<external ids>]. First error (<id>): <first line of that error>`, at most 2000 characters. Cleared on `SUCCESS`.
 
 The synchronization service creates or updates the `matches_sync` record.
 
@@ -241,7 +241,7 @@ The schemas in `backend/app/schemas.py` bridge SQLAlchemy objects, Football Data
 - `Token` is the `POST /token` response (`access_token`, `token_type`); `TokenData` describes the JWT payload.
 - `UserResponse` exposes only ID, email, and `hide_scores`.
 - `UserMatchResponse` exposes user ID, external match ID, and completion state.
-- `MessageResponse` (`{ message }`) is the `DELETE /users/me` response; `SyncTriggerResponse` (`success`, `message`) and `SyncStatusResponse` (`last_run_at`, `is_fresh`) are the two sync responses.
+- `MessageResponse` (`{ message }`) is the `DELETE /users/me` response; `SyncTriggerResponse` (`success`, `message`) and `SyncStatusResponse` (`last_run_at`, `is_fresh`, `status`) are the two sync responses.
 - `UserSettingsUpdate` contains the `hide_scores` boolean.
 
 Because `populate_by_name=True` and aliases are used, the backend’s actual serialized match key is `external_id` under normal Pydantic alias serialization, while the internal schema field is `match_id`.
@@ -308,11 +308,13 @@ The match score is converted from the Pydantic object to a dictionary before bei
 3. Create a `FootballAPIClient`.
 4. Compute the start date.
 5. Fetch all supported competitions.
-6. Upsert competition, home team, away team, and match for each result.
-7. Skip an individual match after logging its exception.
-8. Commit all successful changes.
-9. Record `SUCCESS` metadata.
+6. Upsert competition, home team, away team, and match for each result, each match inside its own SAVEPOINT (`db.begin_nested()`).
+7. If any of a match's four upserts fails (a database error or any other exception), roll back to its savepoint, which undoes only that match (including a team or competition it had just written), print the error, and continue with the next match. Without the savepoint, one failed statement on Postgres aborts the whole transaction: every later upsert fails and the final commit silently rolls everything back (#7).
+8. Commit the matches that succeeded.
+9. Record `SUCCESS` metadata, or `PARTIAL` if any match was skipped, with `last_error` set to the summary from `skipped_summary()` (every skipped `external_id` and the first line of the first error, at most 2000 characters) and the same summary printed.
 10. On an outer failure, roll back and record `FAILED` metadata.
+
+A `PARTIAL` or `FAILED` run still counts as a run for freshness (`get_sync_freshness()` only looks at `last_run_at`), so the next sync waits the usual five minutes.
 
 `sync_data()` creates and closes its own session and translates event payloads into a source label:
 
@@ -413,14 +415,14 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `test_postgres_test_db.py` covers that guard and naming, and (Postgres only) that preparing again reuses the existing database.
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
-- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses, and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
+- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses (including `PARTIAL` without the error text), and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
 - `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
-- `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`.
-- `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, and last-run metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
+- `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata with mocks, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`. It also runs `perform_sync()` for real with a mocked API (on SQLite and Postgres): a match the database refuses (a nameless team, a missing date) or that fails in Python is skipped with its own teams and competition rolled back, the matches before and after it are stored, and the sync records `PARTIAL` with every skipped id; a clean run records `SUCCESS` with no error; and `skipped_summary()`'s text, fallback and length cap.
+- `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, last-run time and status metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
 - `test_user_interactions.py` covers ORM relationships between users, matches, and user-match rows.
 - `test_user_logic.py` covers account creation, duplicate/short-password validation, completion toggling, missing matches/users, per-user isolation, profile access, deletion, cascade behavior, settings changes, and the currently non-enforced verification concept.
 
-The fixtures use a session-scoped database (all tables dropped and recreated at the start of each run) and function-scoped transactions. On Postgres, connections use the UTC time zone, as production does. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
+The fixtures use a session-scoped database (all tables dropped and recreated at the start of each run) and function-scoped transactions. `db_session` follows SQLAlchemy's recipe for test suites (`join_transaction_mode="create_savepoint"`): `commit()` and `rollback()`, by the test or by the code under test (routes through `client_with_db`, `perform_sync()`), only end a SAVEPOINT inside the test's transaction, so they can't commit for real or end it early. On SQLite, two listeners on the test engine (`connect`: the driver's own transaction handling off; `begin`: emit `BEGIN`) are SQLAlchemy's documented fix for the pysqlite driver, without which `RELEASE SAVEPOINT` would commit for real. On Postgres, connections use the UTC time zone, as production does. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
 CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
 
