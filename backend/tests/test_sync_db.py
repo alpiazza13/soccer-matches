@@ -280,3 +280,57 @@ def test_perform_sync_updates_status_on_failure(monkeypatch, mock_db):
     # Verify update_sync_metadata was called with FAILED status
     final_call_args = mock_update.call_args_list[-1]
     assert "FAILED" in final_call_args[0] or final_call_args[1].get("status") == "FAILED"
+
+# Real upserts against the test database (SQLite or Postgres: both accept ON CONFLICT ... DO UPDATE).
+# The tests above only check the statement; these run it.
+from app.models import Competition, Team
+from app.schemas import ScoreSchema, ScoreValues
+
+
+def _upsert_all(db, match):
+    """What perform_sync() does for one match."""
+    upsert_competition(db, match.competition)
+    upsert_team(db, match.home_team)
+    upsert_team(db, match.away_team)
+    upsert_match(db, match)
+
+
+def test_upsert_match_twice_updates_instead_of_duplicating(db_session, sample_match):
+    _upsert_all(db_session, sample_match)
+    db_session.commit()
+    first = db_session.query(Match).filter_by(external_id=sample_match.match_id).one()
+    first_id = first.id
+
+    # The same match a week later: the API now reports a different score and status.
+    later = sample_match.model_copy(update={
+        "status": "AWARDED",
+        "score": ScoreSchema(winner="AWAY_TEAM", duration="REGULAR",
+                             fullTime=ScoreValues(home=0, away=3), halfTime=ScoreValues(home=0, away=0)),
+    })
+    _upsert_all(db_session, later)
+    db_session.commit()
+    db_session.expire_all()
+
+    rows = db_session.query(Match).filter_by(external_id=sample_match.match_id).all()
+    assert len(rows) == 1
+    assert rows[0].id == first_id  # updated in place, not deleted and re-inserted
+    assert rows[0].status == "AWARDED"
+    assert rows[0].score["fullTime"] == {"home": 0, "away": 3}
+    assert rows[0].score["winner"] == "AWAY_TEAM"
+
+
+def test_upsert_team_and_competition_twice_updates_names(db_session, sample_match):
+    _upsert_all(db_session, sample_match)
+    renamed_team = sample_match.home_team.model_copy(update={"name": "Home United", "tla": "HMU"})
+    renamed_comp = sample_match.competition.model_copy(update={"name": "Premier League 2", "code": "PL2"})
+    upsert_team(db_session, renamed_team)
+    upsert_competition(db_session, renamed_comp)
+    db_session.commit()
+    db_session.expire_all()
+
+    team = db_session.query(Team).filter_by(external_id=renamed_team.id).one()
+    assert (team.name, team.tla) == ("Home United", "HMU")
+    comp = db_session.query(Competition).filter_by(external_id=renamed_comp.id).one()
+    assert (comp.name, comp.code) == ("Premier League 2", "PL2")
+    assert db_session.query(Team).count() == 2
+    assert db_session.query(Competition).count() == 1
