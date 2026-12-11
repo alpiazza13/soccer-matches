@@ -2,8 +2,6 @@
 Tests for app.config: how settings are loaded, CORS from settings, and that the
 scheduled job and Alembic keep working (or refusing) with only what they're given.
 """
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -16,9 +14,8 @@ import app.config as config
 from app.config import DEFAULT_CORS_ORIGINS, Settings, get_settings
 from app.database import Base
 from app.main import app
+from tests.isolated_process import BACKEND_DIR, REPO_ROOT, run_isolated as _run
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BACKEND_DIR.parent
 SETTING_VARS = [
     "DATABASE_URL",
     "SECRET_KEY",
@@ -180,12 +177,6 @@ def test_no_catch_all_options_route():
 
 
 # --- processes that start with only some variables ------------------------------
-
-def _run(args, env_vars: dict, cwd: Path):
-    """Run a fresh Python process with exactly these variables (plus PATH), .env off."""
-    env = {"PATH": os.environ.get("PATH", ""), "PYTHON_DOTENV_DISABLED": "1", **env_vars}
-    return subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
-
 
 def test_weekly_query_runs_with_only_database_url(tmp_path):
     """Mirrors .github/workflows/weekly-query.yml: run from the repo root with only
