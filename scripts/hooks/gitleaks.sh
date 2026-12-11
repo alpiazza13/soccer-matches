@@ -33,7 +33,9 @@ set -- "$@" ""   # so "$2" exists below even when it wasn't given
 
 status=0
 found=""
-# scan <name> <gitleaks args…>: one gitleaks run with value-free output to its own report; keeps the worst status.
+failed=""
+# scan <name> <gitleaks args…>: one gitleaks run with value-free output to its own report. Remembers a nonzero
+# exit, and whether that run reported findings ($found) or failed without any ($failed).
 scan() {
   name="$1"; shift
   s=0
@@ -41,7 +43,7 @@ scan() {
     --report-format template --report-template "$template" --report-path "$reports/$name" || s=$?
   if [ "$s" -ne 0 ]; then
     status="$s"
-    grep -q . "$reports/$name" 2>/dev/null && found="$found $name"
+    if grep -q . "$reports/$name" 2>/dev/null; then found="$found $name"; else failed="$failed $name"; fi
   fi
   return 0
 }
@@ -61,7 +63,8 @@ case "$mode" in
     [ -n "$2" ] || { echo "usage: gitleaks.sh range <git-log range>, e.g. origin/main..HEAD" >&2; exit 2; }
     # gitleaks exits 0 when git log fails (e.g. an unknown ref), so check the range first or it fails open.
     # shellcheck disable=SC2086  # split on purpose: the range can be several git-log arguments
-    if ! git rev-list $2 -- >/dev/null; then
+    # Same options as the scan's git log below, so an old git that lacks --diff-merges also blocks.
+    if ! git log --diff-merges=first-parent --format=%H $2 -- >/dev/null; then
       echo "gitleaks.sh: git can't read the range \"$2\"; nothing was checked. Blocked." >&2
       exit 1
     fi
@@ -70,8 +73,23 @@ case "$mode" in
     scan changes git --log-opts="--diff-merges=first-parent $2" "$root"
     # gitleaks git reads only the changes. Messages: commit-msg covers them unless --no-verify skipped it.
     # shellcheck disable=SC2086
-    git log --format='%H%n%B' $2 -- >"$reports/messages.txt"
+    git log --format='gitleaks-commit %H%n%B' $2 -- >"$reports/messages.txt"
     scan messages stdin <"$reports/messages.txt"
+    # A stdin finding has only a line number in that file, which is deleted on exit; name the commit instead, so
+    # nobody has to print the message to find it.
+    if [ -s "$reports/messages" ]; then
+      while IFS= read -r finding; do
+        n="$(printf '%s\n' "$finding" | sed -n 's/.*  line \([0-9][0-9]*\)  .*/\1/p')"
+        if [ -n "$n" ]; then
+          commit="$(awk -v n="$n" 'NR <= n && /^gitleaks-commit [0-9a-f]+$/ { c = $2 } END { print substr(c, 1, 8) }' "$reports/messages.txt")"
+          rule="$(printf '%s\n' "$finding" | awk '{ print $1 }')"
+          echo "  $rule  message of commit $commit"
+        else
+          echo "$finding"
+        fi
+      done <"$reports/messages" >"$reports/messages.named"
+      mv "$reports/messages.named" "$reports/messages"
+    fi
     ;;
   *)
     echo "usage: gitleaks.sh staged | message <file> | range <git-log range>" >&2
@@ -81,7 +99,12 @@ esac
 
 if [ "$status" -eq 0 ]; then
   echo "gitleaks: no secrets in $where."
-elif [ -n "$found" ]; then
+else
+  for name in $failed; do
+    echo "gitleaks failed (exit $status) on the $name without reporting a finding; they weren't checked. Blocked." >&2
+  done
+fi
+if [ -n "$found" ]; then
   echo "gitleaks: possible secret in $where (values not shown):" >&2
   for name in $found; do
     [ "$mode" = range ] && echo "  in the $name:" >&2
@@ -89,7 +112,5 @@ elif [ -n "$found" ]; then
     echo "" >&2
   done
   echo "Remove it, or if it's a false positive see docs/working_with_agents.md#secret-scanning. Don't bypass with --no-verify." >&2
-else
-  echo "gitleaks failed (exit $status) without reporting a finding; nothing was checked. Blocked." >&2
 fi
 exit "$status"

@@ -57,7 +57,7 @@ The scripts fail closed: without gitleaks, with a range git can't read, when git
 
 **When it blocks:**
 - A real secret: remove it and commit again. If it's already in a commit (pushed or not), rotate it (a new database password, `SECRET_KEY` or token) and ask before rewriting history; agents never do either.
-- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR. In a commit message, reword it instead.
+- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR. In a commit message, reword it instead (a message finding names the commit, e.g. `github-pat  message of commit 7844e4aa`); if that commit already exists, rewording means rewriting history, so agents ask the owner.
 - Don't use `--no-verify`. If you do, the pre-push hook still scans those commits' changes and messages.
 
 gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
