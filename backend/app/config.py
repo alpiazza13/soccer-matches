@@ -51,9 +51,8 @@ class Settings(BaseSettings):
         return self.env.lower() == "production"
 
     def is_set(self, field: str) -> bool:
-        """True if `field` has a non-empty value from the environment or `.env`, not
-        its default. Empty counts as unset: a missing GitHub Actions secret arrives
-        as an empty string."""
+        """True if `field` has a non-empty value from the environment or `.env`,
+        not its default. An empty value counts as unset."""
         return field in self.model_fields_set and bool(getattr(self, field))
 
 

@@ -435,7 +435,7 @@ If `PYTHON_DOTENV_DISABLED` is set to `1`, `true`, `t`, `yes` or `y` (any case),
 | `CORS_ORIGINS` | the four origins in §3 | `CORSMiddleware`. From the environment, a JSON list: `CORS_ORIGINS='["https://a.example","https://b.example"]'`. Replaces the defaults, doesn't add to them. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | JWT lifetime in `utils/security.py`. |
 
-Values read at import (CORS origins, `SECRET_KEY`, token lifetime, database URL) take effect only when the process starts: a Lambda picks up a changed variable on its next cold start, which AWS triggers when the configuration is saved.
+All settings are read once per process (`get_settings()` is cached, and CORS origins, `SECRET_KEY`, the token lifetime and the database URL are also captured at import), so a change takes effect only when the process starts: a Lambda picks it up in a new execution environment, which AWS starts after the configuration is saved.
 
 ### Frontend environment variable
 
