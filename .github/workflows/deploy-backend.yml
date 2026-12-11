@@ -1,0 +1,158 @@
+# Deploys the backend to both Lambdas (ADR-0006). Run by hand only: Actions → Deploy backend → Run
+# workflow, on main. The owner approves each run (the `production` environment's required reviewer);
+# agents never trigger it (CLAUDE.md rule 4). Setup and runbook: docs/hosting/github_actions_deploy.md.
+#
+# No AWS account ID, ARN, function name or URL lives in this repo: they are the `production`
+# environment's variables, plus one secret (the role ARN, so the account ID is masked in these public
+# logs). AWS credentials are short-lived, from GitHub's OIDC token; there are no stored keys.
+#
+# - No image_tag: test (the CI backend job), build backend/ for arm64, push tags <commit SHA> and
+#   latest, point both Lambdas at <commit SHA>, check /health.
+# - image_tag set (rollback): no test or build; point both Lambdas at that existing tag, check /health.
+# Migrations are not run here: the owner runs `alembic upgrade head` separately, before the deploy.
+name: Deploy backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Rollback only. An existing image tag in ECR (the commit SHA of an earlier deploy). Leave empty to test, build and deploy this commit.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second run waits for the first instead of cancelling it halfway.
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  # The backend job of ci.yml, called rather than copied. Skipped for a rollback: the old image was
+  # tested when it was built, and today's code says nothing about it.
+  test:
+    if: ${{ inputs.image_tag == '' }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      backend_only: true
+
+  deploy:
+    needs: test
+    # Runs after a passing test, or for a rollback (test skipped). Never after a failed or cancelled test.
+    if: ${{ !cancelled() && (needs.test.result == 'success' || (needs.test.result == 'skipped' && inputs.image_tag != '')) }}
+    # arm64, like the Lambdas: a native build, no emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    # Waits here for the owner's approval. The environment only accepts runs from main, and the AWS
+    # role trusts only this environment's token.
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      API_FUNCTION_NAME: ${{ vars.API_FUNCTION_NAME }}
+      SYNC_FUNCTION_NAME: ${{ vars.SYNC_FUNCTION_NAME }}
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      ROLLBACK_TAG: ${{ inputs.image_tag }}
+    steps:
+      # Also enforced by the environment's branch rule; this fails fast with a clear message.
+      - name: Only from main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Deploys run from main only (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+
+      # Names only, never values.
+      - name: Check configuration
+        env:
+          HAS_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
+        run: |
+          missing=""
+          for name in AWS_REGION ECR_REPOSITORY API_FUNCTION_NAME SYNC_FUNCTION_NAME API_BASE_URL; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name (variable)"
+          done
+          [ "$HAS_ROLE" = "true" ] || missing="$missing AWS_DEPLOY_ROLE_ARN (secret)"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the production environment:$missing"
+            exit 1
+          fi
+          if [ -n "$ROLLBACK_TAG" ] && ! [[ "$ROLLBACK_TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
+            echo "::error::image_tag must be an image tag (letters, digits, . _ -)."
+            exit 1
+          fi
+
+      - name: Choose the image tag
+        run: |
+          if [ -n "$ROLLBACK_TAG" ]; then tag="$ROLLBACK_TAG"; else tag="$GITHUB_SHA"; fi
+          echo "IMAGE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Deploying image tag: $tag"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-backend-${{ github.run_id }}
+          # The repo is public, and so are these logs: show the account ID as ***.
+          mask-aws-account-id: true
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Image name
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: echo "IMAGE_REPO=$REGISTRY/$ECR_REPOSITORY" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.ROLLBACK_TAG == '' }}
+
+      # As in the manual doc: one arm64 image, no provenance or SBOM (Lambda rejects the multi-entry
+      # manifest list those add).
+      - name: Build and push
+        if: ${{ env.ROLLBACK_TAG == '' }}
+        working-directory: backend
+        run: |
+          docker build --platform linux/arm64 --provenance=false --sbom=false \
+            -t "$IMAGE_REPO:$IMAGE_TAG" -t "$IMAGE_REPO:latest" .
+          docker push "$IMAGE_REPO:$IMAGE_TAG"
+          docker push "$IMAGE_REPO:latest"
+
+      # One after the other; stops at the first failure. For a rollback to a tag that doesn't exist,
+      # the first update fails and nothing changes.
+      - name: Update both Lambdas
+        run: |
+          for fn in "$API_FUNCTION_NAME" "$SYNC_FUNCTION_NAME"; do
+            echo "Updating $fn to $IMAGE_TAG"
+            aws lambda update-function-code --function-name "$fn" \
+              --image-uri "$IMAGE_REPO:$IMAGE_TAG" --query LastUpdateStatus --output text
+            aws lambda wait function-updated --function-name "$fn"
+            echo "$fn updated"
+          done
+
+      # Read-only. Prints only the digests; both must be the same image.
+      - name: Check both run the same image
+        run: |
+          api=$(aws lambda get-function --function-name "$API_FUNCTION_NAME" --query Code.ResolvedImageUri --output text | sed 's/.*@//')
+          sync=$(aws lambda get-function --function-name "$SYNC_FUNCTION_NAME" --query Code.ResolvedImageUri --output text | sed 's/.*@//')
+          echo "API:  $api"
+          echo "Sync: $sync"
+          if [ "$api" != "$sync" ]; then
+            echo "::error::The two Lambdas run different images."
+            exit 1
+          fi
+
+      # Retries cover the first request's cold start.
+      - name: Smoke test /health
+        run: |
+          body=$(curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --max-time 30 "${API_BASE_URL%/}/health")
+          echo "$body"
+          case "$body" in
+            *'"healthy"'*) ;;
+            *) echo "::error::/health did not report healthy."; exit 1 ;;
+          esac
