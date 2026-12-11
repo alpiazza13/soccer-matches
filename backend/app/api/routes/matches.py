@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.deps import CurrentUser, DbSession
 from app.models import Match as MatchModel, UserMatch as UserMatchModel
 from app.schemas import MatchSchema, UserMatchResponse
+from app.services.user_matches import set_match_done
 
 router = APIRouter(tags=["matches"])
 
@@ -54,16 +55,5 @@ def toggle_match_done(match_id: int, is_done: bool, db: DbSession, current_user:
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    user_match = db.query(UserMatchModel).filter(
-        UserMatchModel.user_id == current_user.id,
-        UserMatchModel.match_id == match.id,
-    ).first()
-
-    if user_match:
-        user_match.is_done = is_done
-    else:
-        user_match = UserMatchModel(user_id=current_user.id, match_id=match.id, is_done=is_done)
-        db.add(user_match)
-
-    db.commit()
+    set_match_done(db, user_id=cast(int, current_user.id), match_id=cast(int, match.id), is_done=is_done)
     return UserMatchResponse(user_id=cast(int, current_user.id), match_id=match_id, is_done=is_done)
