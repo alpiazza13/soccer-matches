@@ -1,6 +1,6 @@
 # Tests
 
-Unit and integration tests for the Soccer Match Tracker backend. They use a SQLite test database (through the `get_db` override in `conftest.py`) and mock the football-data.org API.
+Unit and integration tests for the Soccer Match Tracker backend. They use a SQLite test database, or a local Postgres when `TEST_DATABASE_URL` is set (see `docs/backend/local_testing.md`), through the `get_db` override in `conftest.py`, and mock the football-data.org API.
 
 ## Running tests
 

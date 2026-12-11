@@ -11,6 +11,20 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 - One test: `... -m pytest -q "tests/test_main.py::TestRootEndpoint::test_root_endpoint"`.
 - Verbose: replace `-q` with `-v`. Coverage: add `--cov=app`.
 
+### Against Postgres
+Production runs Postgres, and CI runs the suite on both. To do the same locally, start a throwaway Postgres in Docker (port 5433, so it can't clash with a Postgres already on 5432):
+```
+docker run --rm -d --name test-postgres -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:16
+```
+then add `TEST_DATABASE_URL` to the usual command:
+```
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres ../venv/bin/python -m pytest -q
+```
+- The first line of the output says which database ran: `test database: Postgres, database test_<branch>`. The tests never use the database named in the URL: each branch gets its own, created if missing, because every run drops all its tables (see `docs/working_with_agents.md`).
+- The host must be `localhost`, `127.0.0.1` or `postgres`; anything else (Supabase) is refused before connecting.
+- Tests marked `@pytest.mark.postgres_only` run only here; on SQLite they show as skipped.
+- `docker stop test-postgres` deletes the server and all its test databases (`--rm`).
+
 Always keep the three variables at the start. Without them, a plain `pytest` reads `backend/.env` (through `get_settings()` in `app/config.py`), and any test that skips the fixtures would use the database configured there.
 
 ## 2. Run the server
