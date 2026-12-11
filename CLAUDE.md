@@ -15,12 +15,14 @@ Soccer Matches ("Matches Queue") is a FastAPI + SQLAlchemy backend (`backend/`),
 ## Commands
 Run from the repo root (the main folder or a worktree) unless noted. The Python virtualenv is `venv/` at the root; in a worktree it's a link to the main folder's.
 - Backend tests: `cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q` (one file: add `tests/test_main.py`). The variables turn off `backend/.env` loading entirely, so no real token or database can be used, and the command also works on a fresh clone.
-- Frontend lint: `cd frontend && npm run lint`. **It reports 4 errors already on `main`.** Don't add new ones; fixing those 4 is a separate task.
+- Frontend lint: `cd frontend && npm run lint`. **It reports 4 errors already on `main`.** Don't add new ones; fixing those 4 is a separate task (#16). Until then CI runs lint without blocking.
 - Frontend types: `cd frontend && npx tsc --noEmit`.
+- Frontend build (CI runs it; worth running locally when a change touches build config or dependencies): `cd frontend && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run build`.
+- CI: `.github/workflows/ci.yml` runs the backend tests (Python 3.13) and the frontend `npm ci`, `tsc`, lint and build (Node from `frontend/.nvmrc`) on every pull request and push to `main`. It needs no secrets. `gh pr checks <n>` shows the result. `backend` and `frontend` are required checks on `main` ([ADR-0003](docs/adr/0003-ci-required-before-merge.md)).
 - Run locally: backend `cd backend && ../venv/bin/uvicorn app.main:app --reload` (port 8000; it uses `backend/.env` on purpose, so first check, without printing the value, that `DATABASE_URL` doesn't point at Supabase); frontend `cd frontend && npm run dev` (port 3000). More in [docs/backend/local_testing.md](docs/backend/local_testing.md).
 
 ## Every change
-- Backend tests pass, `tsc` is clean, and lint has no new errors.
+- Backend tests pass, `tsc` is clean, and lint has no new errors, locally and in CI on the PR.
 - New backend logic gets pytest tests in `backend/tests/`. Mock the football API and use the existing fixtures.
 - Update the docs **in the same change**: the affected sections of `docs/CODEBASE.md`, and the how-to docs under `docs/backend`, `docs/frontend` or `docs/hosting` if commands or setup changed.
 - A significant or hard-to-reverse decision gets a new ADR in `docs/adr/` (copy `0000-template.md`).

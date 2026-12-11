@@ -1,0 +1,28 @@
+# ADR-0003: CI on every pull request, required before merging to `main`
+
+- Status: accepted
+- Date: 2026-12-10
+
+## Context
+Until now nothing ran on pull requests; the only workflow was the scheduled `weekly-query.yml`. Merging to `main` deploys the frontend straight away (Amplify), and changes the code the scheduled job runs against production. So a broken build or a failing test was found after it went live, or not at all, unless the person merging had run every check locally. Agent sessions do run the checks, but in their own environment (local Node and Python versions, local `node_modules`), which can differ from a clean install.
+
+## Decision
+- `.github/workflows/ci.yml` runs on every pull request and every push to `main`, with two jobs:
+  - `backend`: Python 3.13 (the Lambda image's version), `pip install -r backend/requirements.txt`, and the CLAUDE.md test command (`.env` loading off, throwaway SQLite database, dummy key).
+  - `frontend`: Node from `frontend/.nvmrc`, `npm ci`, `npx tsc --noEmit`, `npm run lint` and `npm run build` with a placeholder `NEXT_PUBLIC_API_URL`.
+- The workflow uses no secrets, a read-only token (`permissions: contents: read`), actions pinned to commit SHAs, and cancels runs made obsolete by a newer push.
+- Lint runs with `continue-on-error` until the 4 errors already on `main` are fixed (#16). That issue makes it blocking.
+- `backend` and `frontend` are **required status checks** on `main` (a repo setting the owner turns on: [working_with_agents.md](../working_with_agents.md#ci-and-merging)). "Require branches to be up to date" stays off, because `/implement` merges `main` into the branch before every push.
+- `/implement` reports `gh pr checks` at hand-off, and after a merge waits for CI on `main` to pass before suggesting a backend deploy or migration.
+
+## Alternatives considered
+- CI without required checks: a red ✗ still leaves Merge enabled, so the safety net depends on remembering to look. The cost of requiring them is small (an admin can bypass in an emergency).
+- Blocking lint now: every run would fail on the 4 existing errors until #16. Parsing ESLint's output to fail only above 4 errors: fragile glue we'd delete soon. Leaving lint out: no lint signal at all.
+- Running the tests against Postgres in CI: the tests use SQLite today; that is #6.
+
+## Consequences
+- A PR can't merge (without an admin bypass) until its backend tests pass and the frontend builds from a clean install.
+- An outage or flaky install on GitHub's side blocks merging until a re-run.
+- Until #16, a PR can add a lint error and still go green; the lint step's log shows it, and the reviewer checks lint locally.
+- CI's Node comes from `frontend/.nvmrc`; Amplify's Node is set separately in its build spec, so the two match only if that spec selects it (hosting tutorial, step 3).
+- Python 3.13 is pinned in two places (`backend/Dockerfile` and `ci.yml`); a Lambda runtime upgrade changes both. `weekly-query.yml` still uses 3.11.
