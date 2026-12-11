@@ -26,6 +26,7 @@ The backend runs as one Docker image on two Lambdas (`soccer-match-tracker-api` 
 ## Consequences
 - A deploy is a click and an approval. It always builds a committed, tested `main`, updates both Lambdas, and checks `/health`.
 - One-time AWS and GitHub setup for the owner ([github_actions_deploy.md](../hosting/github_actions_deploy.md)). If the role, environment or variables change, the workflow fails at **Check configuration** or at sign-in, before deploying anything.
+- What the approval does and doesn't guard: it stops anyone else with write access, and any run nobody is watching. Agent sessions use the owner's `gh` token, though, so they could start a run and approve it through the API (`.../dispatches`, `.../pending_deployments`). The `gh workflow run` deny in `.claude/settings.json` blocks only the obvious command; CLAUDE.md rule 4 is the actual control for agents.
 - `ci.yml` is now shared: a change to it changes both CI and the deploy's tests, and its concurrency group includes the workflow name.
 - ECR keeps an image per deploy (one per SHA). Nothing expires them yet. Storage is small, but an ECR lifecycle rule may be worth adding later.
 - The arm64 runner (`ubuntu-24.04-arm`) is free because the repo is public. If the repo became private, it would cost Actions minutes (or need emulation).

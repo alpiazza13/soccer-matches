@@ -2,7 +2,7 @@
 
 `.github/workflows/deploy-backend.yml` builds the backend image and points **both** Lambdas at it (`soccer-match-tracker-api` and `soccer-match-tracker-sync-worker`), the same result as the [manual deploy](deploying_latest_backend_docker_container.md), which stays as the fallback. Why it works this way: [ADR-0006](../adr/0006-backend-deploy-through-ci-with-oidc.md).
 
-- **Only you run it.** It has no automatic trigger: you start it in the Actions tab, and it then waits for your approval before touching AWS. Agents never trigger it (CLAUDE.md rule 4).
+- **Only you run it.** It has no automatic trigger: you start it in the Actions tab, and it then waits for your approval before touching AWS. Agents never trigger or approve it (CLAUDE.md rule 4). The approval stops other people and unattended runs; it can't stop an agent session that uses your `gh` login, which could start and approve a run through the API. For agents, rule 4 (and `.claude/settings.json`'s deny on `gh workflow run`, which only covers that one command) is the control.
 - **No stored AWS keys.** Each run gets credentials that expire after an hour. GitHub signs a token saying "this run is in the `production` environment of `alpiazza13/soccer-matches`", and AWS exchanges it for a role that can do only this deploy (this is called OIDC).
 - **Migrations are not part of it.** If the change has one, run `alembic upgrade head` against production yourself first, as before ([database.md](../backend/database.md)).
 
@@ -137,7 +137,7 @@ After the PR is merged **and CI has passed on the merge commit** (`/implement` c
 ## Rolling back
 
 Every deploy leaves its image in ECR, tagged with its commit SHA. To go back to an earlier one:
-1. Find the SHA of the last good deploy: the **Choose the image tag** step of that run, or `gh run list --workflow deploy-backend.yml --status success` (the commit column).
+1. Find the SHA of the last good deploy: each run's title says what it deployed (`Deploy backend - <SHA>`, or `Deploy backend - rollback to <tag>`), in the Actions tab or with `gh run list --workflow deploy-backend.yml --status success` (the title column). The **Choose the image tag** step of a run shows it too.
 2. **Run workflow** on `main` with **image_tag** = that full SHA. Approve as above.
 
 A rollback skips the tests and the build (the image was tested when it was built) and points both Lambdas at that tag, then checks digests and `/health`, and moves `latest` back to that image (so the manual fallback won't redeploy the bad one). If the tag doesn't exist, the run stops at **Check the image in ECR** and neither Lambda changes. The next normal deploy moves everything forward again. A migration isn't undone by a rollback: if the old code can't work with the new schema, that needs `alembic downgrade` first (yourself, as always).

@@ -14,6 +14,8 @@
 # manual fallback deploys `latest`).
 # Migrations are not run here: the owner runs `alembic upgrade head` separately, before the deploy.
 name: Deploy backend
+# The run list's title says what was deployed (a rollback's commit is main's, not the deployed tag).
+run-name: ${{ inputs.image_tag != '' && format('Deploy backend - rollback to {0}', inputs.image_tag) || format('Deploy backend - {0}', github.sha) }}
 
 on:
   workflow_dispatch:
@@ -26,6 +28,11 @@ on:
 
 permissions:
   contents: read
+
+# bash with pipefail (GitHub's default `bash -e` has none): a failed AWS call in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
 
 # One deploy at a time; a second run waits for the first instead of cancelling it halfway (a later
 # dispatch replaces a run that is still waiting).
@@ -130,8 +137,16 @@ jobs:
       # can push one).
       - name: Check the image in ECR
         run: |
+          ACCEPTED_MEDIA_TYPES=(
+            application/vnd.docker.distribution.manifest.v2+json
+            application/vnd.oci.image.manifest.v1+json
+            application/vnd.docker.distribution.manifest.list.v2+json
+            application/vnd.oci.image.index.v1+json
+          )
+          # Accept index types too, so an index is reported as such rather than as a missing tag.
           media_type=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="$IMAGE_TAG" --query 'images[0].imageManifestMediaType' --output text)
+            --image-ids imageTag="$IMAGE_TAG" --accepted-media-types "${ACCEPTED_MEDIA_TYPES[@]}" \
+            --query 'images[0].imageManifestMediaType' --output text)
           echo "Manifest type: $media_type"
           case "$media_type" in
             application/vnd.docker.distribution.manifest.v2+json|application/vnd.oci.image.manifest.v1+json) ;;
@@ -139,8 +154,8 @@ jobs:
             *) echo "::error::Lambda needs a single image manifest, not $media_type."; exit 1 ;;
           esac
 
-      # One after the other; stops at the first failure. For a rollback to a tag that doesn't exist,
-      # the first update fails and nothing changes.
+      # One after the other; stops at the first failure. (A missing tag already stopped the run at
+      # Check the image in ECR.)
       - name: Update both Lambdas
         run: |
           for fn in "$API_FUNCTION_NAME" "$SYNC_FUNCTION_NAME"; do
@@ -158,6 +173,10 @@ jobs:
           sync=$(aws lambda get-function --function-name "$SYNC_FUNCTION_NAME" --query Code.ResolvedImageUri --output text | sed 's/.*@//')
           echo "API:  $api"
           echo "Sync: $sync"
+          if [ -z "$api" ] || [ -z "$sync" ]; then
+            echo "::error::Could not read the image digest of both Lambdas."
+            exit 1
+          fi
           if [ "$api" != "$sync" ]; then
             echo "::error::The two Lambdas run different images."
             exit 1
@@ -176,13 +195,14 @@ jobs:
       # Retag in ECR (no pull or push): `latest` = the image both Lambdas now run, also after a rollback.
       - name: Point latest at the deployed image
         run: |
-          # In a variable, as in AWS's retag example: the manifest must stay byte-identical (same digest).
-          manifest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" \
-            --query 'images[0].imageManifest' --output text)
-          media_type=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" \
-            --query 'images[0].imageManifestMediaType' --output text)
+          # One read; the manifest goes back byte for byte, and --image-digest makes ECR refuse it if not.
+          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" \
+            --query 'images[0]' --output json)
+          manifest=$(jq -r .imageManifest <<<"$image")
+          media_type=$(jq -r .imageManifestMediaType <<<"$image")
+          digest=$(jq -r .imageId.imageDigest <<<"$image")
           if out=$(aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag latest \
-              --image-manifest "$manifest" --image-manifest-media-type "$media_type" \
+              --image-manifest "$manifest" --image-manifest-media-type "$media_type" --image-digest "$digest" \
               --query image.imageId.imageDigest --output text 2>&1); then
             echo "latest -> $out"
           else
