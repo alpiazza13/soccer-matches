@@ -164,3 +164,11 @@ def test_retry_after_reads_naive_datetimes_as_utc():
 def test_retry_after_is_at_least_one_second():
     at_edge = [START - LIMITS.window] * 5
     assert retry_after_seconds(at_edge, LIMITS, START) == 1
+
+
+def test_openapi_documents_401_and_429_with_a_detail_body(client_with_db):
+    """The frontend's generated types (types/api.ts) come from this."""
+    responses = client_with_db.get("/openapi.json").json()["paths"]["/token"]["post"]["responses"]
+    for status in ("401", "429"):
+        schema = responses[status]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/ErrorDetail"}, status

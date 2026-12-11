@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import CurrentUser, DbSession
 from app.config import Settings, get_settings
 from app.models import User as UserModel
-from app.schemas import MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
+from app.schemas import ErrorDetail, MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
 from app.services import login_attempts
 from app.utils.security import create_access_token, hash_password, verify_and_update_password
 from app.utils.time_provider import DatetimeProvider, get_utc_clock
@@ -55,8 +55,11 @@ def _invalid_credentials() -> HTTPException:
     "/token",
     response_model=Token,
     responses={
-        401: {"description": "Incorrect email or password"},
-        429: {"description": "Too many failed sign-in attempts for this email; see the Retry-After header"},
+        401: {"model": ErrorDetail, "description": "Incorrect email or password"},
+        429: {
+            "model": ErrorDetail,
+            "description": "Too many failed sign-in attempts for this email; see the Retry-After header",
+        },
     },
 )
 def login_for_access_token(
