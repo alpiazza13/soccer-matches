@@ -55,17 +55,13 @@ class MatchSchema(BaseModel):
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=12)
 
 
 class Token(BaseModel):
     access_token: str
     token_type: str
 
-
-class TokenData(BaseModel):
-    email: str | None = None
-    
 
 class UserResponse(BaseModel):
     id: int

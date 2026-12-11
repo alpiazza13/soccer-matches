@@ -61,7 +61,7 @@ flowchart LR
 - `backend/app/services/user_matches.py` sets a user's completion state for a match (`set_match_done`, an upsert).
 - `backend/app/scripts/sync_db.py` contains match synchronization, upserts, and the Lambda/CLI wrapper.
 - `backend/app/scripts/explain_matches.py` seeds made-up data into a local `explain_*` Postgres database and runs `EXPLAIN ANALYZE` on the match list query (a local tool; how-to in `docs/backend/local_testing.md` §5).
-- `backend/app/utils/security.py` implements bcrypt password hashing and JWT authentication.
+- `backend/app/utils/security.py` implements password hashing (pwdlib: Argon2, plus bcrypt for older hashes) and JWT authentication (PyJWT).
 - `backend/app/utils/local_postgres.py` defines `check_local_postgres_url()`, the one check that a URL can only reach a local Postgres (local host, no query string, `PGHOSTADDR`/`PGSERVICE` unset), used by the test suite and `explain_matches` before they empty tables.
 - `backend/app/utils/time_provider.py` supplies injectable time abstractions used by the API client and tests.
 - `backend/Dockerfile` builds an AWS Lambda-compatible Python 3.13 image.
@@ -135,9 +135,9 @@ When `hide_done=true`, rows whose user-specific `is_done` value is `true` are fi
 
 #### Account creation and login
 
-`POST /users` accepts an email and a password of at least six characters. Email validation is performed by `EmailStr`; duplicate emails return `400`. Passwords are bcrypt-hashed before insertion and are never included in the response.
+`POST /users` accepts an email and a password of at least 12 characters (`422` otherwise). Email validation is performed by `EmailStr`; duplicate emails return `400`. Passwords are Argon2-hashed before insertion (§8) and are never included in the response.
 
-`POST /token` uses `OAuth2PasswordRequestForm`, so clients must submit URL-encoded `username` and `password` fields. The user is looked up by email, the password is verified, and a bearer JWT is returned. Invalid credentials return `401` with a `WWW-Authenticate: Bearer` header.
+`POST /token` uses `OAuth2PasswordRequestForm`, so clients must submit URL-encoded `username` and `password` fields. The user is looked up by email, the password is verified, and a bearer JWT whose subject is the user's id is returned. It doesn't check the password's length, so accounts created before the 12-character minimum (#11) still sign in. If the stored hash is an old bcrypt hash, or Argon2 with other settings, a successful login replaces it with a current Argon2 hash and commits (`verify_and_update`), so hashes move to Argon2 as people sign in. Invalid credentials return `401` with a `WWW-Authenticate: Bearer` header.
 
 #### User-specific completion state
 
@@ -200,7 +200,7 @@ A match belongs to one competition and has home/away team relationships. It can 
 
 - `id`: integer primary key.
 - `email`: unique, indexed, required login identifier.
-- `hashed_password`: required bcrypt hash.
+- `hashed_password`: required password hash: Argon2id (`$argon2id$…`, about 97 characters) for accounts created or signed in to since #11, bcrypt (`$2b$…`) for the rest until their next login (§8).
 - `is_active`: defaults to `true`.
 - `is_verified`: defaults to `false`; currently not enforced by authentication.
 - `hide_scores`: defaults to `false`.
@@ -243,8 +243,8 @@ The schemas in `backend/app/schemas.py` bridge SQLAlchemy objects, Football Data
 - `ScoreValues` allows nullable home and away integers.
 - `ScoreSchema` requires `duration` and `fullTime`, permits an optional `halfTime`, and allows additional API fields such as `extraTime`.
 - `MatchSchema` exposes `match_id` as an alias of `Match.external_id`, includes nested teams and competition, and adds the user-specific `is_done` field.
-- `UserCreate` validates email and enforces a six-character minimum password.
-- `Token` is the `POST /token` response (`access_token`, `token_type`); `TokenData` describes the JWT payload.
+- `UserCreate` validates email and enforces a 12-character minimum password (sign-up only; login doesn't check length).
+- `Token` is the `POST /token` response (`access_token`, `token_type`).
 - `UserResponse` exposes only ID, email, and `hide_scores`.
 - `UserMatchResponse` exposes user ID, external match ID, and completion state.
 - `MessageResponse` (`{ message }`) is the `DELETE /users/me` response; `SyncTriggerResponse` (`success`, `message`) and `SyncStatusResponse` (`last_run_at`, `is_fresh`, `status`) are the two sync responses.
@@ -334,13 +334,23 @@ The module’s CLI entry point refuses to run when the database URL setting cont
 
 ## 8. Authentication and security
 
-`backend/app/utils/security.py` uses Passlib’s bcrypt scheme and `python-jose` JWTs.
+`backend/app/utils/security.py` hashes passwords with `pwdlib` and signs JWTs with `PyJWT` (#11, [ADR-0007](adr/0007-pwdlib-argon2-and-pyjwt.md); before that, Passlib's bcrypt and `python-jose`).
 
-- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`.
+Passwords:
+
+- `password_hash = PasswordHash((Argon2Hasher(memory_cost=19456, time_cost=2, parallelism=1), BcryptHasher()))`. New hashes are Argon2id with OWASP's minimum settings (19 MiB, 2 passes, 1 lane), sized so a hash fits in a small Lambda. The bcrypt hasher only verifies hashes made before #11.
+- `verify_and_update_password(password, hash, user_id=None)` returns `(valid, new_hash)`. `new_hash` is set when the stored hash is bcrypt or Argon2 with other settings; `POST /token` saves it (§3).
+- Long passwords on bcrypt hashes: Passlib and bcrypt < 5 cut passwords to their first 72 bytes before hashing, without saying so; bcrypt 5 raises instead. So a password over 72 bytes against a bcrypt hash is checked on its first 72 bytes (`bcrypt.checkpw`), as it was stored, and if right it is rehashed whole with Argon2, after which the full password is what counts.
+- Errors: a stored hash no hasher recognises (`UnknownHashError`) or a malformed one (`HashVerificationError`) counts as a wrong password (`401`); the first is logged as a warning with the user id, never the hash (the exception's own message contains it). `HashGenerationError` (the password was right but the new hash couldn't be made, e.g. Argon2 out of memory) propagates as a `500`, so it isn't mistaken for a wrong password.
+
+Tokens:
+
+- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when it's shorter than 32 bytes, as the test command's `test-only` is; it still works.
 - JWT algorithm is HS256.
-- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default seven days).
-- The subject (`sub`) contains the user email.
-- `get_current_user()` decodes the bearer token, requires a subject, looks up the email, and returns `401` for decode or lookup failures.
+- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle or settings change gets `401`. In an open tab, a match-list fetch that gets `401` only empties the list (§10, item 6) until one of those happens.
+- The subject (`sub`) is the user's id as a string (`"42"`). Tokens from before #11 carried the email, so they all became invalid with it (everyone signed in once).
+- `get_current_user()` decodes the bearer token, requires `exp` and `sub`, converts `sub` to an integer, loads the user by id (`db.get`), and returns `401` for an invalid or expired token, a missing claim, a non-numeric subject, or a user that no longer exists.
+- `/token` doesn't hash anything when the email has no account, so its response time can show whether an email is registered (unchanged by #11).
 
 The `is_active` and `is_verified` columns exist, but `get_current_user()` currently does not reject inactive or unverified users.
 
@@ -416,7 +426,7 @@ The current implementation has several important contract details and inconsiste
 Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a test database: a SQLite file by default, or a local Postgres when `TEST_DATABASE_URL` is set.
 
 - `conftest.py` defines the test engine (SQLite, or Postgres through `postgres_test_db.py`), the `postgres_only` skip on SQLite, a report header naming the database, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
-- `test_auth.py` covers successful login and invalid credentials.
+- `test_auth.py` covers login (success, wrong password, unknown email), the token's subject being the user's id and working on `/users/me`, `401` for tokens with an email subject, no `sub`, no `exp`, an expired `exp` or a user that doesn't exist, an old bcrypt hash signing in and being replaced by Argon2 (and not again), a failed login leaving it alone, a wrong 100-character password against a bcrypt hash giving `401`, an old account whose 96-byte password was stored cut to 72 bytes still signing in and being rehashed whole (its first 72 bytes alone then fail), an existing 6-character password still signing in, and sign-up refusing 11 characters and accepting 12.
 - `isolated_process.py` (helpers, not tests) runs a fresh process with only the given variables and `.env` off (`run_isolated`), plus the paths to the backend, the repo root and `alembic`.
 - `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
 - `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` through `app/utils/local_postgres.py` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
@@ -426,7 +436,7 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_migrations.py` runs Alembic for real in a separate process with only `DATABASE_URL`, on a SQLite file and, when the run uses Postgres, a fresh `test_migrations_<hash of the test database's name>` database on the same local server (force-dropped afterwards): migration `aa4f28ec7f28` deletes duplicate `user_matches` rows keeping the highest `id`, adds the constraint and index, downgrades and upgrades again; and `alembic check` finds no difference between `models.py` and the schema the migrations build.
 - `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses (including `PARTIAL` without the error text), and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
-- `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
+- `test_security.py` covers Argon2id hashing with the configured settings, password verification, random salts, `verify_and_update_password` (no update for a current hash; a bcrypt hash, a hardcoded one of a made-up password, verifying and getting an Argon2 replacement; Argon2 with pwdlib's default settings upgraded; a long password against its old truncated bcrypt hash verifying and being rehashed whole; a wrong long password counting as wrong; an unknown hash counting as wrong and logged with the user id but not the hash; `HashGenerationError` propagating), JWT claims (`sub` is the id), the 24-hour default and custom expiry, and signature rejection. `conftest.py`'s `auth_headers(email)` signs a token for that user's id (a made-up id when there's no such user).
 - `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata with mocks, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`. It also runs `perform_sync()` for real with a mocked API (on SQLite and Postgres): a match the database refuses (a nameless team, a missing date) or that fails in Python is skipped with its own teams and competition rolled back, the matches before and after it are stored, and the sync records `PARTIAL` with every skipped id; a clean run records `SUCCESS` with no error; and `skipped_summary()`'s text, fallback and length cap.
 - `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, last-run time and status metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
 - `test_user_matches.py` covers one row per (user, match): toggling repeatedly through the route, `set_match_done` creating then updating, other users' rows untouched, the database refusing a duplicate row (`IntegrityError`; on Postgres naming the constraint), and refusing an unsupported dialect.
@@ -459,7 +469,7 @@ If `PYTHON_DOTENV_DISABLED` is set to `1`, `true`, `t`, `yes` or `y` (any case),
 | `ENV` | `local` | `production` (any case) makes `POST /api/matches/sync` invoke the worker Lambda (`Settings.use_lambda_for_sync`). |
 | `LAMBDA_FUNCTION_NAME` | `soccer-match-tracker-sync-worker` | The Lambda invoked for sync in production. |
 | `CORS_ORIGINS` | the four origins in §3 | `CORSMiddleware`. From the environment, a JSON list: `CORS_ORIGINS='["https://a.example","https://b.example"]'`. Replaces the defaults, doesn't add to them. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | JWT lifetime in `utils/security.py`. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` (24 hours) | JWT lifetime in `utils/security.py`. |
 
 All settings are read once per process (`get_settings()` is cached, and CORS origins, `SECRET_KEY`, the token lifetime and the database URL are also captured at import), so a change takes effect only when the process starts: a Lambda picks it up in a new execution environment, which AWS starts after the configuration is saved.
 
