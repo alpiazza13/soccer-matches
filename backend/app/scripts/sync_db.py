@@ -84,6 +84,21 @@ def upsert_match(db: Session, m: MatchSchema):
     db.execute(stmt)
 
 
+SKIPPED_SUMMARY_MAX_CHARS = 2000
+
+
+def skipped_summary(skipped: list[tuple[int, Exception]], total: int) -> str:
+    """One line for logs and sync_metadata.last_error: every skipped match id, then the first
+    line of the first error (the full errors, with SQL and parameters, are printed per match)."""
+    ids = [match_id for match_id, _ in skipped]
+    first_id, first_error = skipped[0]
+    first_line = (str(first_error).splitlines() or [type(first_error).__name__])[0]
+    summary = f"Skipped {len(ids)} of {total} matches: {ids}. First error ({first_id}): {first_line}"
+    if len(summary) > SKIPPED_SUMMARY_MAX_CHARS:
+        summary = summary[:SKIPPED_SUMMARY_MAX_CHARS - 1] + "…"
+    return summary
+
+
 def perform_sync(db: Session, source: str = "scheduled"):
     """Core logic to be called by both scheduled trigger and API"""
     from app.services.sync_service import get_sync_freshness, update_sync_metadata
@@ -103,19 +118,28 @@ def perform_sync(db: Session, source: str = "scheduled"):
         print("Got start date = ", start_date)
         processed_matches, _ = client.fetch_all_matches(date_from=start_date)
         
+        skipped: list[tuple[int, Exception]] = []
         for m in processed_matches:
+            # One SAVEPOINT per match: a failure rolls back only this match's four upserts.
+            # Without it, on Postgres one failed statement aborts the whole transaction (#7).
             try:
-                upsert_competition(db, m.competition)
-                upsert_team(db, m.home_team)
-                upsert_team(db, m.away_team)
-                upsert_match(db, m)
+                with db.begin_nested():
+                    upsert_competition(db, m.competition)
+                    upsert_team(db, m.home_team)
+                    upsert_team(db, m.away_team)
+                    upsert_match(db, m)
             except Exception as e:
                 print(f"Sync Error for match {m.match_id}: {e}")
-                continue
-                
+                skipped.append((m.match_id, e))
+
         db.commit()
-        # Release lock with success
-        update_sync_metadata(db, "matches_sync", status="SUCCESS")
+        # Release lock: PARTIAL if any match was skipped, so it can't pass for a clean sync.
+        if skipped:
+            summary = skipped_summary(skipped, len(processed_matches))
+            print(summary)
+            update_sync_metadata(db, "matches_sync", status="PARTIAL", error=summary)
+        else:
+            update_sync_metadata(db, "matches_sync", status="SUCCESS")
         
     except Exception as e:
         db.rollback()

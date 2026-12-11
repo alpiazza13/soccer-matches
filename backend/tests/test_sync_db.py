@@ -4,8 +4,8 @@ from sqlalchemy.dialects import postgresql
 from unittest.mock import MagicMock
 from datetime import datetime, timedelta
 from app.scripts.sync_db import get_sync_start_date, upsert_competition, upsert_team, upsert_match
-from app.models import Competition, Match, Team
-from app.schemas import ScoreSchema, ScoreValues
+from app.models import Competition, Match, SyncMetadata, Team
+from app.schemas import CompetitionSchema, MatchSchema, ScoreSchema, ScoreValues, TeamSchema
 from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.scripts import sync_db
 
@@ -324,3 +324,100 @@ def test_upsert_team_and_competition_twice_updates_names(db_session, sample_matc
     assert (comp.name, comp.code) == ("Premier League 2", "PL2")
     assert db_session.query(Team).count() == 2
     assert db_session.query(Competition).count() == 1
+
+
+# perform_sync() for real: mocked API, real upserts and sync metadata, on SQLite and Postgres.
+# Only Postgres showed the bug (#7): there, one failed statement aborts the whole transaction,
+# so every other match was lost and the sync still recorded SUCCESS.
+def _match(match_id, home_id, away_id, competition_id=2001, **changes):
+    score = ScoreSchema(winner="HOME_TEAM", duration="REGULAR",
+                        fullTime=ScoreValues(home=2, away=1), halfTime=ScoreValues(home=1, away=0))
+    m = MatchSchema(
+        match_id=match_id, status="FINISHED", utc_date=datetime(2026, 1, 10, 15, 0),
+        home_team=TeamSchema(id=home_id, name=f"Team {home_id}", short_name=f"T{home_id}", tla="TTT"),
+        away_team=TeamSchema(id=away_id, name=f"Team {away_id}", short_name=f"T{away_id}", tla="TTT"),
+        competition=CompetitionSchema(id=competition_id, name=f"Comp {competition_id}", code="CMP"),
+        score=score,
+    )
+    # model_copy skips validation, so a test can build a match the database will refuse.
+    return m.model_copy(update=changes)
+
+
+def _run_sync(db, monkeypatch, matches):
+    client = MagicMock()
+    client.fetch_all_matches.return_value = (matches, len(matches))
+    monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
+    sync_db.perform_sync(db, source="test")
+    db.expire_all()
+    return db.query(SyncMetadata).filter_by(sync_key="matches_sync").one()
+
+
+def _stored_match_ids(db):
+    return sorted(m.external_id for m in db.query(Match))
+
+
+def _stored_team_ids(db):
+    return sorted(t.external_id for t in db.query(Team))
+
+
+def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkeypatch, capsys):
+    # teams.name is NOT NULL, so the database refuses match 1002's away team.
+    nameless_team = TeamSchema.model_construct(id=4, name=None, short_name="Bad", tla="BAD")
+    matches = [_match(1001, 1, 2), _match(1002, 3, 4, away_team=nameless_team), _match(1003, 5, 6)]
+
+    meta = _run_sync(db_session, monkeypatch, matches)
+
+    assert _stored_match_ids(db_session) == [1001, 1003]  # before and after the bad one
+    assert _stored_team_ids(db_session) == [1, 2, 5, 6]   # 1002's home team (3) rolled back with it
+    assert meta.status == "PARTIAL"
+    assert meta.last_error.startswith("Skipped 1 of 3 matches: [1002]")
+    assert "1002" in meta.last_error and "name" in meta.last_error  # the first error, briefly
+    assert "Skipped 1 of 3 matches: [1002]" in capsys.readouterr().out
+
+
+def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monkeypatch):
+    # matches.utc_date is NOT NULL: the match insert fails after its competition and teams went in.
+    matches = [_match(2001, 1, 2), _match(2002, 7, 8, competition_id=2002, utc_date=None)]
+
+    meta = _run_sync(db_session, monkeypatch, matches)
+
+    assert _stored_match_ids(db_session) == [2001]
+    assert _stored_team_ids(db_session) == [1, 2]
+    assert [c.external_id for c in db_session.query(Competition)] == [2001]
+    assert meta.status == "PARTIAL"
+    assert meta.last_error.startswith("Skipped 1 of 2 matches: [2002]")
+
+
+def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch):
+    matches = [_match(3000 + i, 10 + i, 20 + i, utc_date=None) for i in range(3)] + [_match(3100, 1, 2)]
+
+    meta = _run_sync(db_session, monkeypatch, matches)
+
+    assert _stored_match_ids(db_session) == [3100]
+    assert meta.status == "PARTIAL"
+    assert meta.last_error.startswith("Skipped 3 of 4 matches: [3000, 3001, 3002]")
+
+
+def test_perform_sync_clean_run_records_success(db_session, monkeypatch, capsys):
+    meta = _run_sync(db_session, monkeypatch, [_match(4001, 1, 2), _match(4002, 3, 4)])
+
+    assert _stored_match_ids(db_session) == [4001, 4002]
+    assert meta.status == "SUCCESS"
+    assert meta.last_error is None
+    assert "Skipped" not in capsys.readouterr().out
+
+
+def test_skipped_summary_names_every_match_and_the_first_error_line():
+    skipped = [(1, ValueError("bad name\n[SQL: INSERT ...]")), (2, ValueError("other"))]
+    assert sync_db.skipped_summary(skipped, 5) == "Skipped 2 of 5 matches: [1, 2]. First error (1): bad name"
+
+
+def test_skipped_summary_error_without_message_uses_its_type():
+    assert sync_db.skipped_summary([(7, KeyError())], 1) == "Skipped 1 of 1 matches: [7]. First error (7): KeyError"
+
+
+def test_skipped_summary_is_capped():
+    summary = sync_db.skipped_summary([(i, ValueError("x")) for i in range(1000)], 1000)
+    assert len(summary) == sync_db.SKIPPED_SUMMARY_MAX_CHARS
+    assert summary.startswith("Skipped 1000 of 1000 matches: [0, 1, 2")
+    assert summary.endswith("…")
