@@ -6,7 +6,7 @@ window can be crossed without waiting. Defaults: 5 failures within 15 minutes.
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.main import app
 from app.models import LoginAttempt
@@ -172,3 +172,30 @@ def test_openapi_documents_401_and_429_with_a_detail_body(client_with_db):
     for status in ("401", "429"):
         schema = responses[status]["content"]["application/json"]["schema"]
         assert schema == {"$ref": "#/components/schemas/ErrorDetail"}, status
+
+
+def test_attempt_deleted_by_a_concurrent_success_does_not_fail(db_session, monkeypatch):
+    """A successful sign-in for the same email can delete this attempt's row between
+    its commit and its count (another request, another connection). Simulated by
+    deleting the rows right after the commit: the attempt must still be counted
+    and refused cleanly, not crash reloading its expired row."""
+    for _ in range(5):
+        login_attempts.start_attempt(db_session, UNKNOWN, None, LIMITS, START)
+
+    real_commit = db_session.commit
+    calls = []
+
+    def commit_then_concurrent_delete():
+        real_commit()
+        if not calls:
+            calls.append(1)
+            db_session.execute(delete(LoginAttempt).where(LoginAttempt.email == UNKNOWN))
+            db_session.expire_all()
+            # The other 5 rows are back (the success came in between and other failures
+            # followed): this attempt's own row is the one gone.
+            db_session.add_all(LoginAttempt(email=UNKNOWN, attempted_at=START) for _ in range(5))
+            db_session.flush()
+
+    monkeypatch.setattr(db_session, "commit", commit_then_concurrent_delete)
+    with pytest.raises(login_attempts.LoginBlocked):
+        login_attempts.start_attempt(db_session, UNKNOWN, None, LIMITS, START)

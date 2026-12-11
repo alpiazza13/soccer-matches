@@ -60,13 +60,15 @@ def retry_after_seconds(others_newest_first: list[datetime], limits: LoginLimits
     return max(1, math.ceil(remaining))
 
 
-def start_attempt(
-    db: Session, email: str, ip: str | None, limits: LoginLimits, now: datetime
-) -> LoginAttempt:
+def start_attempt(db: Session, email: str, ip: str | None, limits: LoginLimits, now: datetime) -> None:
     """Record this attempt and commit; raise `LoginBlocked` (with the row removed again)
     if the email already has `max_failures` attempts within the window."""
     attempt = LoginAttempt(email=email, ip=ip, attempted_at=now)
     db.add(attempt)
+    db.flush()
+    # Kept before the commit: the commit expires `attempt`, and reloading it would raise
+    # ObjectDeletedError if a concurrent successful sign-in has already deleted the row.
+    attempt_id = attempt.id
     db.commit()
 
     since = now - limits.window
@@ -75,17 +77,16 @@ def start_attempt(
         .where(
             LoginAttempt.email == email,
             LoginAttempt.attempted_at > since,
-            LoginAttempt.id != attempt.id,
+            LoginAttempt.id != attempt_id,
         )
         .order_by(LoginAttempt.attempted_at.desc())
     ).scalars().all()
 
     if len(others) >= limits.max_failures:
         # By id, not db.delete(): a concurrent successful sign-in may already have removed it.
-        db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt.id))
+        db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt_id))
         db.commit()
         raise LoginBlocked(retry_after_seconds(list(others), limits, now))
-    return attempt
 
 
 def record_failure(db: Session, now: datetime) -> None:
