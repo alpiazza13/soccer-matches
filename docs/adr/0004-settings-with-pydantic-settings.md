@@ -14,6 +14,7 @@ Backend configuration was read in several places: `load_dotenv()` in `database.p
 - Environment variables win over `backend/.env`, which is found by absolute path (not relative to the working folder) and ignored entirely when `PYTHON_DOTENV_DISABLED` is truthy, with python-dotenv's set of truthy values. Unknown `.env` keys are ignored.
 - Secrets are optional in `Settings` and checked where they're used: `utils/security.py` still fails at import without `SECRET_KEY`; `FootballAPIClient` fails when constructed without a token.
 - Code that must not run on the default SQLite URL (Alembic online migrations, the scheduled job) checks `Settings.is_set("database_url")`, i.e. that a non-empty value came from the environment or `.env`.
+- A `DATABASE_URL` that is set but empty (how a missing GitHub Actions secret arrives) makes `database.py` raise at import. It deliberately doesn't fall back to the SQLite default, so the API Lambda can never start on a local file.
 
 ## Alternatives considered
 - Keep `load_dotenv()` plus `os.getenv`: no types or defaults in one place, and tests keep patching module constants.
