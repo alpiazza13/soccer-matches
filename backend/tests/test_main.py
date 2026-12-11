@@ -293,7 +293,7 @@ class TestSyncEndpoint:
         response = client_with_db.get("/api/matches/sync/status", headers=auth_headers(user_email))
         assert response.status_code == 200
         data = response.json()
-        assert data == {"last_run_at": None, "is_fresh": False}
+        assert data == {"last_run_at": None, "is_fresh": False, "status": None}
 
     def test_get_sync_status_populated(self, client_with_db, monkeypatch, user_payload, auth_headers):
         """Verify status endpoint returns correct metadata."""
@@ -302,15 +302,28 @@ class TestSyncEndpoint:
         # Mock the service helpers so we don't depend on DB state
         monkeypatch.setattr("app.api.routes.sync.get_last_sync_time", lambda db, key: fixed_now)
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
+        monkeypatch.setattr("app.api.routes.sync.get_last_sync_status", lambda db, key: "SUCCESS")
         
         user_email = client_with_db.post("/users", json=user_payload()).json()["email"]
         response = client_with_db.get("/api/matches/sync/status", headers=auth_headers(user_email))
         assert response.status_code == 200
         data = response.json()
-        assert set(data) == {"last_run_at", "is_fresh"}
+        assert set(data) == {"last_run_at", "is_fresh", "status"}
         # The response model writes UTC as "Z" (it was "+00:00" before #8); both parse to the same instant.
         assert datetime.fromisoformat(data["last_run_at"]) == fixed_now
         assert data["is_fresh"] is True
+        assert data["status"] == "SUCCESS"
+
+    def test_get_sync_status_reports_partial_without_error_details(self, client_with_db, db_session):
+        """A sync that skipped matches shows as PARTIAL; last_error is not exposed."""
+        from app.services.sync_service import update_sync_metadata
+        update_sync_metadata(db_session, "matches_sync", status="PARTIAL",
+                             error="Skipped 1 of 3 matches: [1002]. First error (1002): ...")
+        response = client_with_db.get("/api/matches/sync/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "PARTIAL"
+        assert "last_error" not in data and "Skipped" not in response.text
 
 
 class TestOpenAPI:
