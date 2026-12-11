@@ -12,6 +12,8 @@ eggs/
 .eggs/
 lib/
 lib64/
+# The Python rule above would also hide the frontend's own lib/ (typed API client).
+!frontend/lib/
 parts/
 sdist/
 var/
