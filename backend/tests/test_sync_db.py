@@ -421,3 +421,14 @@ def test_skipped_summary_is_capped():
     assert len(summary) == sync_db.SKIPPED_SUMMARY_MAX_CHARS
     assert summary.startswith("Skipped 1000 of 1000 matches: [0, 1, 2")
     assert summary.endswith("…")
+
+
+def test_perform_sync_skips_a_match_that_fails_in_python(db_session, monkeypatch):
+    # Not a database error: competition=None raises AttributeError inside the savepoint.
+    matches = [_match(5001, 1, 2), _match(5002, 3, 4, competition=None), _match(5003, 5, 6)]
+
+    meta = _run_sync(db_session, monkeypatch, matches)
+
+    assert _stored_match_ids(db_session) == [5001, 5003]
+    assert meta.status == "PARTIAL"
+    assert meta.last_error.startswith("Skipped 1 of 3 matches: [5002]")
