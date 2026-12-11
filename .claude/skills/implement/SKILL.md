@@ -103,8 +103,8 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 - **Release** — what merging does and what the owner must do after:
   - **Frontend**: merging to `main` deploys it automatically (Amplify). Say whether this PR changes `frontend/` and so goes live on merge.
   - **Scheduled job**: changes to `.github/workflows/`, `backend/app/scripts/weekly_query.py`, what it imports (`config.py`, `database.py`, `models.py`), or `backend/requirements.txt` (the job installs it) run against production on GitHub Actions after merge, with no deploy step. Say so.
-  - **Backend**: changes under `backend/` (including `requirements.txt` and `Dockerfile`) need the owner's manual image deploy to **both** Lambdas ([docs/hosting/deploying_latest_backend_docker_container.md](../../../docs/hosting/deploying_latest_backend_docker_container.md)).
-  - **Migration**: if there is one, the owner runs `alembic upgrade head` against production. Say whether it must run before or after the backend deploy (usually before, so new code finds its columns), and whether the frontend going live on merge could call the backend before it's deployed.
+  - **Backend**: changes under `backend/` (including `requirements.txt` and `Dockerfile`) need a deploy to **both** Lambdas, which the owner runs: the `Deploy backend` workflow ([docs/hosting/github_actions_deploy.md](../../../docs/hosting/github_actions_deploy.md)), or the manual fallback ([docs/hosting/deploying_latest_backend_docker_container.md](../../../docs/hosting/deploying_latest_backend_docker_container.md)). Never trigger it yourself.
+  - **Migration**: if there is one, the owner runs `alembic upgrade head` against production (the deploy workflow doesn't). Say whether it must run before or after the backend deploy (usually before, so new code finds its columns), and whether the frontend going live on merge could call the backend before it's deployed.
   - Docs, tests and `.claude/` only: no release needed.
 - End with the PR attribution line, if your tool provides one.
 

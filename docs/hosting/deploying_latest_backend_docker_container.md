@@ -1,3 +1,5 @@
+> **The usual way to deploy is now the GitHub Actions workflow: [github_actions_deploy.md](github_actions_deploy.md)** (tests, builds the commit, updates both Lambdas, checks `/health`). Use this manual procedure as the fallback, when the workflow can't run (e.g. GitHub Actions is down, or its AWS setup is broken). It pushes only `latest`, not a commit-SHA tag, so a later workflow rollback can't select this image by SHA. The workflow moves `latest` only after a deploy passes `/health` (and back, on a rollback), so `latest` is the last image that deployed cleanly.
+
 Deploy from the main repo folder (not a `.claude/worktrees/` worktree), on `main`, after `git pull`. Then, from the repo root (inside `backend/` it checks the wrong path and always looks clean), check that `git status backend` shows nothing to commit: the image is built from whatever code is in `backend/` where you run it, uncommitted and untracked files included, so production should match what's merged. Run every step in the same terminal window.
 
 0. **Look up your AWS account ID** (the commands below use it). This only reads which account your AWS CLI is signed in to; it changes nothing:
