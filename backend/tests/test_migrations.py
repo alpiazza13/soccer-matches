@@ -32,8 +32,10 @@ def postgres_migrations_database() -> str:
 
 
 def recreate_database(name: str, drop_only: bool = False) -> None:
+    """`WITH (FORCE)` (Postgres 13+) closes connections a failed test left open,
+    so the drop can't fail on top of the real error."""
     with test_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         if not drop_only:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
 
