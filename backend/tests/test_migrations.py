@@ -1,9 +1,12 @@
 """Alembic migrations run for real, in a separate process, on a throwaway database.
 
 SQLite always (a file in tmp_path); Postgres too when the run uses one
-(TEST_DATABASE_URL), in its own database `<test database>_migrations` on the
-same local server, dropped and created again for each run. Never `backend/.env`.
+(TEST_DATABASE_URL), in its own database `test_migrations_<hash of the test
+database's name>` on the same local server, created fresh and dropped after
+each test. Never `backend/.env`.
 """
+import hashlib
+
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
@@ -21,13 +24,18 @@ def alembic(db_url: str, *args: str) -> str:
     return result.stdout
 
 
-def postgres_migrations_url() -> str:
-    """A fresh database next to this run's test database, on the same local server."""
-    name = f"{test_engine.url.database[:50]}_migrations"
+def postgres_migrations_database() -> str:
+    """This run's own migrations database name: a hash of its test database's full name,
+    so worktrees whose long branch names share a prefix never share (or drop) one."""
+    digest = hashlib.sha256(test_engine.url.database.encode()).hexdigest()[:16]
+    return f"test_migrations_{digest}"
+
+
+def recreate_database(name: str, drop_only: bool = False) -> None:
     with test_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
-        conn.execute(text(f'CREATE DATABASE "{name}"'))
-    return test_engine.url.set(database=name).render_as_string(hide_password=False)
+        if not drop_only:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
 
 
 @pytest.fixture(params=["sqlite", "postgresql"])
@@ -37,7 +45,10 @@ def migrations_db_url(request, tmp_path):
         return
     if test_engine.dialect.name != "postgresql":
         pytest.skip("needs Postgres: set TEST_DATABASE_URL")
-    yield postgres_migrations_url()
+    name = postgres_migrations_database()
+    recreate_database(name)
+    yield test_engine.url.set(database=name).render_as_string(hide_password=False)
+    recreate_database(name, drop_only=True)
 
 
 def schema(db_url: str) -> tuple[set, set]:
