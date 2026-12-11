@@ -1,0 +1,8 @@
+# Local development image for docker-compose.yml. Linux node_modules are built into the image
+# (the ones on your Mac have macOS binaries); the source is mounted at run time.
+FROM node:24-slim
+
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund --loglevel=error

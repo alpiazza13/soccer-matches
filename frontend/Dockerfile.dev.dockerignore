@@ -1,0 +1,5 @@
+# Build context for Dockerfile.dev: the package files only, so .env.local and node_modules
+# are never sent to Docker.
+*
+!package.json
+!package-lock.json

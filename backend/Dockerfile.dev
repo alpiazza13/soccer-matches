@@ -1,0 +1,8 @@
+# Local development image for docker-compose.yml (not the Lambda image: that's Dockerfile).
+# Only the dependencies are built in; the code is mounted at run time, so uvicorn --reload sees edits.
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /repo/backend
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
