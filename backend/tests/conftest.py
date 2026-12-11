@@ -153,7 +153,7 @@ def user_payload():
     """
     counter = itertools.count(1)
 
-    def _make(email: str | None = None, password: str = "password"):
+    def _make(email: str | None = None, password: str = "long-enough-password"):
         i = next(counter)
         return {
             "email": email or f"user{i}@example.com",
@@ -311,6 +311,10 @@ def persisted_match(db_session) -> Match:
     db_session.refresh(match)
     return match
 
+# A user id no test creates, for tokens whose user doesn't exist.
+NONEXISTENT_USER_ID = 999_999_999
+
+
 @pytest.fixture(scope="session")
 def session_test_user():
     """Create a single test user once per test session and return auth headers.
@@ -334,18 +338,25 @@ def session_test_user():
             session.commit()
         else:
             user = existing
+        user_id = user.id
     finally:
         session.close()
         conn.close()
 
-    token = create_access_token(subject=email)
-    return {"email": email, "password": password, "headers": {"Authorization": f"Bearer {token}"}}
+    token = create_access_token(user_id=user_id)
+    return {"id": user_id, "email": email, "password": password, "headers": {"Authorization": f"Bearer {token}"}}
 
 @pytest.fixture
-def auth_headers():
-    """Helper to generate Bearer token headers for a user."""
+def auth_headers(db_session):
+    """Helper to generate Bearer token headers for the user with this email.
+
+    Tokens carry the user's id, so the user is looked up; an email with no user
+    gets a token for an id that doesn't exist (the route then answers 401)."""
+    from app.models import User
+
     def _make(email: str):
-        token = create_access_token(subject=email)
+        user = db_session.query(User).filter(User.email == email).first()
+        token = create_access_token(user_id=user.id if user else NONEXISTENT_USER_ID)
         return {"Authorization": f"Bearer {token}"}
     return _make
 

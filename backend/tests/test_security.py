@@ -1,70 +1,110 @@
-import pytest
-from jose import jwt, JWTError
+"""Unit tests for app/utils/security.py: pwdlib hashing and PyJWT tokens."""
 from datetime import datetime, timedelta, timezone
+
+import jwt
+import pytest
+
 from app.utils.security import (
-    hash_password, 
-    verify_password, 
-    create_access_token, 
-    SECRET_KEY, 
-    ALGORITHM
+    ALGORITHM,
+    SECRET_KEY,
+    create_access_token,
+    hash_password,
+    verify_and_update_password,
+    verify_password,
 )
 
-# 1. Test Password Hashing
-def test_hash_password_creates_secure_string():
-    password = "my_secure_password"
-    hashed = hash_password(password)
-    
-    assert hashed != password
-    # Bcrypt hashes typically start with $2b$
-    assert hashed.startswith("$2b$")
+# bcrypt hash of a made-up password, as passlib stored hashes before #11.
+OLD_BCRYPT_PASSWORD = "old-bcrypt-made-up-pw"
+OLD_BCRYPT_HASH = "$2b$04$KzanoFeXiB8MBVgjOT6VreaXXv6DJsj6jbV/uvmuv4SsSYstFJd6C"
+
+
+# 1. Password hashing
+def test_hash_password_uses_argon2id_with_owasp_settings():
+    hashed = hash_password("my_secure_password")
+
+    assert hashed.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
+
 
 def test_verify_password_correct():
-    password = "test_password"
-    hashed = hash_password(password)
-    assert verify_password(password, hashed) is True
+    hashed = hash_password("test_password")
+    assert verify_password("test_password", hashed) is True
+
 
 def test_verify_password_incorrect():
-    password = "test_password"
-    hashed = hash_password(password)
+    hashed = hash_password("test_password")
     assert verify_password("wrong_password", hashed) is False
+
 
 def test_salting_logic():
     # Even with the same password, hashes should be different due to random salt
-    password = "same_password"
-    hash1 = hash_password(password)
-    hash2 = hash_password(password)
-    assert hash1 != hash2
+    assert hash_password("same_password") != hash_password("same_password")
 
 
-# 2. Test JWT Token Generation
+def test_current_argon2_hash_needs_no_update():
+    hashed = hash_password("test_password")
+    assert verify_and_update_password("test_password", hashed) == (True, None)
+
+
+def test_old_bcrypt_hash_verifies_and_gets_an_argon2_replacement():
+    valid, new_hash = verify_and_update_password(OLD_BCRYPT_PASSWORD, OLD_BCRYPT_HASH)
+
+    assert valid is True
+    assert new_hash.startswith("$argon2id$")
+    assert verify_password(OLD_BCRYPT_PASSWORD, new_hash) is True
+
+
+def test_old_bcrypt_hash_rejects_wrong_password_without_update():
+    assert verify_and_update_password("wrong_password", OLD_BCRYPT_HASH) == (False, None)
+
+
+def test_argon2_hash_with_other_settings_is_upgraded():
+    from pwdlib.hashers.argon2 import Argon2Hasher
+
+    other = Argon2Hasher().hash("test_password")  # pwdlib's defaults: m=65536,t=3,p=4
+
+    valid, new_hash = verify_and_update_password("test_password", other)
+    assert valid is True
+    assert new_hash.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
+
+
+def test_password_over_72_bytes_against_bcrypt_hash_is_just_wrong():
+    # bcrypt 5 raises for passwords over 72 bytes; that must not become a 500.
+    assert verify_and_update_password("a" * 100, OLD_BCRYPT_HASH) == (False, None)
+
+
+def test_unrecognised_hash_is_just_wrong():
+    assert verify_password("anything", "not-a-real-hash") is False
+
+
+# 2. JWT tokens
 def test_create_access_token_payload():
-    email = "user@example.com"
-    token = create_access_token(subject=email)
-    
-    # Decode the token and check the content
+    token = create_access_token(user_id=42)
+
     payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    
-    assert payload["sub"] == email
-    # Ensure 'exp' (expiration) claim exists
+    assert payload["sub"] == "42"
     assert "exp" in payload
 
-def test_create_access_token_custom_expiry():
-    email = "user@example.com"
-    expires_delta = timedelta(minutes=10)
-    token = create_access_token(subject=email, expires_delta=expires_delta)
-    
+
+def test_default_expiry_is_24_hours():
+    token = create_access_token(user_id=1)
+
     payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     expiration = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-    
-    # The expiration should be roughly 10 minutes from now
-    now = datetime.now(timezone.utc)
-    diff = expiration - now
-    assert 9 < diff.total_seconds() / 60 <= 10
+    minutes = (expiration - datetime.now(timezone.utc)).total_seconds() / 60
+    assert 24 * 60 - 1 < minutes <= 24 * 60
+
+
+def test_create_access_token_custom_expiry():
+    token = create_access_token(user_id=1, expires_delta=timedelta(minutes=10))
+
+    payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    expiration = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+    minutes = (expiration - datetime.now(timezone.utc)).total_seconds() / 60
+    assert 9 < minutes <= 10
+
 
 def test_token_is_invalid_with_wrong_secret():
-    email = "user@example.com"
-    token = create_access_token(subject=email)
-    
-    with pytest.raises(JWTError):
-        # Trying to decode with a different secret should fail
-        jwt.decode(token, "wrong-secret-key", algorithms=[ALGORITHM])
+    token = create_access_token(user_id=1)
+
+    with pytest.raises(jwt.InvalidTokenError):
+        jwt.decode(token, "wrong-secret-key-of-reasonable-length", algorithms=[ALGORITHM])
