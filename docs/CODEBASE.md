@@ -218,7 +218,7 @@ The synchronization service creates or updates the `matches_sync` record.
 
 ### Database initialization
 
-`backend/app/database.py` builds the engine from `get_settings().database_url` (default `sqlite:///./soccer_tracker.db`). It needs no other setting, so the scheduled job, which sets only `DATABASE_URL`, can import it and `models.py`. SQLite receives `check_same_thread=False`; other URLs receive no custom engine arguments. `get_db()` creates one session per request and closes it in a `finally` block.
+`backend/app/database.py` builds the engine from `get_settings().database_url` (default `sqlite:///./soccer_tracker.db`); a set-but-empty `DATABASE_URL` raises `RuntimeError` at import instead of falling back to the default. It needs no other setting, so the scheduled job, which sets only `DATABASE_URL`, can import it and `models.py`. SQLite receives `check_same_thread=False`; other URLs receive no custom engine arguments. `get_db()` creates one session per request and closes it in a `finally` block.
 
 ## 5. Pydantic schemas and API serialization
 
@@ -399,7 +399,7 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 - `conftest.py` defines test engines, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers successful login and invalid credentials.
-- `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
+- `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering, validation formatting, sync execution modes, sync freshness, Lambda failures, and status responses.
@@ -427,7 +427,7 @@ If `PYTHON_DOTENV_DISABLED` is set to `1`, `true`, `t`, `yes` or `y` (any case),
 
 | Variable | Default | Used by |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./soccer_tracker.db` | `database.py`. The scheduled job and Alembic refuse to run if it isn't set (`Settings.is_set`); `sync_db`'s CLI refuses SQLite. |
+| `DATABASE_URL` | `sqlite:///./soccer_tracker.db` | `database.py`, which raises at import if it's set but empty (how a missing GitHub Actions secret arrives). The scheduled job and Alembic refuse to run if it isn't set (`Settings.is_set`); `sync_db`'s CLI refuses SQLite. |
 | `SECRET_KEY` | none | `utils/security.py`, which raises `RuntimeError` at import when it's empty. Optional in `Settings` so code that only needs the database can import without it. |
 | `FOOTBALL_DATA_API_TOKEN` | none | `FootballAPIClient`, which raises `ValueError` when constructed without a token passed in or set. |
 | `ENV` | `local` | `production` (any case) makes `POST /api/matches/sync` invoke the worker Lambda (`Settings.use_lambda_for_sync`). |

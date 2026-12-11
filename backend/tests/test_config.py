@@ -211,6 +211,23 @@ def test_weekly_query_refuses_without_database_url():
     assert "Error: DATABASE_URL is not set (environment variable or backend/.env)." in result.stdout
 
 
+@pytest.mark.parametrize(
+    "args, cwd",
+    [
+        ([sys.executable, "backend/app/scripts/weekly_query.py"], REPO_ROOT),
+        ([str(Path(sys.executable).parent / "alembic"), "current"], REPO_ROOT),
+        ([sys.executable, "-c", "import app.main"], BACKEND_DIR),
+    ],
+    ids=["weekly_query", "alembic", "api"],
+)
+def test_empty_database_url_fails_clearly(args, cwd):
+    """A set-but-empty DATABASE_URL (how a missing GitHub Actions secret arrives)
+    stops at import with a clear message, never using the SQLite default."""
+    result = _run(args, {"DATABASE_URL": "", "SECRET_KEY": "test-only"}, cwd)
+    assert result.returncode != 0
+    assert "DATABASE_URL is set but empty" in result.stderr
+
+
 def test_security_still_fails_fast_without_secret_key():
     result = _run([sys.executable, "-c", "import app.utils.security"], {"DATABASE_URL": "sqlite://"}, BACKEND_DIR)
     assert result.returncode != 0
