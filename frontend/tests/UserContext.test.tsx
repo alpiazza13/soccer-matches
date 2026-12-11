@@ -2,9 +2,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { UserProvider, useUser } from '../context/UserContext';
+import { UserProvider } from '../context/UserContext';
 import { API, server, signIn, TOKEN } from './server';
-import { TokenProbe } from './TokenProbe';
+import { HideScoresSwitch, TokenProbe } from './TokenProbe';
 
 function renderProvider() {
   render(
@@ -124,9 +124,4 @@ describe('UserContext', () => {
     expect(screen.getByTestId('hide-scores')).toHaveTextContent('true');
   });
 });
-
-function HideScoresSwitch() {
-  const { hideScores, setHideScores } = useUser();
-  return <button onClick={() => setHideScores(!hideScores)}>switch hide scores</button>;
-}
 

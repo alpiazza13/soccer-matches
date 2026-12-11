@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import MatchCard from '../components/MatchCard';
-import { UserProvider, useUser } from '../context/UserContext';
+import { UserProvider } from '../context/UserContext';
 import { API, makeMatch, server, signIn } from './server';
-import { TokenProbe } from './TokenProbe';
+import { HideScoresSwitch, TokenProbe } from './TokenProbe';
 
 function renderCard(onToggle = vi.fn()) {
   signIn();
@@ -83,10 +83,6 @@ describe('MatchCard', () => {
 });
 
 describe('MatchCard with "Hide Scores"', () => {
-  function HideScoresSwitch() {
-    const { hideScores, setHideScores } = useUser();
-    return <button onClick={() => setHideScores(!hideScores)}>switch hide scores</button>;
-  }
 
   it('re-hides a score revealed on the card when "Hide Scores" is turned back on', async () => {
     signIn({ hide_scores: true });

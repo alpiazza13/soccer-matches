@@ -11,3 +11,9 @@ export function TokenProbe() {
     </div>
   );
 }
+
+// A button that flips the context's Hide Scores setting (PUT /users/settings).
+export function HideScoresSwitch() {
+  const { hideScores, setHideScores } = useUser();
+  return <button onClick={() => setHideScores(!hideScores)}>switch hide scores</button>;
+}
