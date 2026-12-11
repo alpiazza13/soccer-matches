@@ -109,6 +109,8 @@ class LoginAttempt(Base):
     __tablename__ = "login_attempts"
     __table_args__ = (
         Index("ix_login_attempts_email_attempted_at", "email", "attempted_at"),
+        # For the clean-up delete of rows older than a day, which filters on time alone.
+        Index("ix_login_attempts_attempted_at", "attempted_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

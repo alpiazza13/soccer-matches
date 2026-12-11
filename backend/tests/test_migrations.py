@@ -127,7 +127,9 @@ def test_login_attempts_migration_upgrades_and_downgrades(migrations_db_url):
     assert login_attempts_schema(migrations_db_url) == (False, set())
 
     alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
-    assert login_attempts_schema(migrations_db_url) == (True, {"ix_login_attempts_email_attempted_at"})
+    assert login_attempts_schema(migrations_db_url) == (
+        True, {"ix_login_attempts_email_attempted_at", "ix_login_attempts_attempted_at"}
+    )
 
     engine = create_engine(migrations_db_url)
     with engine.begin() as conn:
