@@ -21,7 +21,7 @@ The repo is public, so the run's logs are too. The workflow masks the AWS accoun
 
 ## One-time setup
 
-Do these in order, signed in to the AWS console as your admin user, in **us-east-2**. Replace `<ACCOUNT_ID>` with your 12-digit account ID (top right menu in the console) in the JSON below; don't commit the edited JSON.
+Do these in order, signed in to the AWS console as your admin user, in **us-east-2**. Use the console for steps 1–2: the terminal's IAM user (the one the manual deploy uses) may not be allowed to create, or even read, IAM providers and roles. Replace `<ACCOUNT_ID>` with your 12-digit account ID (top right menu in the console) in the JSON below; don't commit the edited JSON.
 
 ### 1. Let AWS trust GitHub's tokens (OIDC identity provider)
 
@@ -30,7 +30,7 @@ IAM → **Identity providers** → **Add provider**:
 - Provider URL: `https://token.actions.githubusercontent.com`
 - Audience: `sts.amazonaws.com`
 
-**Add provider.** (If one with that URL is already listed, skip this step: there is one per account.)
+**Add provider.** If the console says **A provider with this URL already exists** (there is one per account, maybe from an earlier project), open that provider instead and check its **Audiences** include `sts.amazonaws.com` (**Actions → Add audience** if not).
 
 ### 2. The deploy role
 
@@ -59,7 +59,7 @@ IAM → **Roles** → **Create role** → **Custom trust policy**, and paste:
 
 The `sub` line is the important one: only jobs in this repo's `production` environment can use the role. Not another repo, not a pull request, not a job without the environment (and the environment accepts only `main`, after your approval: step 3).
 
-**Next** → skip adding permissions → **Next** → Role name: `github-actions-deploy-backend` → **Create role**.
+**Next** → skip adding permissions → **Next** → Role name: `soccer-match-tracker-github-deploy` (the same prefix as the project's other AWS resources) → **Create role**.
 
 Open the role → **Add permissions** → **Create inline policy** → **JSON**, and paste:
 
@@ -106,7 +106,7 @@ Open the role → **Add permissions** → **Create inline policy** → **JSON**,
 
 Policy name: `deploy-backend` → **Create policy**. `ecr:GetAuthorizationToken` can't be limited to one repository (AWS rule); everything else is: push to and read the one repository (reading and `PutImage` also move the `latest` tag), and update and read the two functions. It can't change their configuration, environment variables or permissions, invoke them, or delete anything.
 
-Copy the role's **ARN** from its summary page (`arn:aws:iam::<ACCOUNT_ID>:role/github-actions-deploy-backend`) for step 3.
+Copy the role's **ARN** from its summary page (`arn:aws:iam::<ACCOUNT_ID>:role/soccer-match-tracker-github-deploy`) for step 3.
 
 ### 3. The `production` environment in GitHub
 
