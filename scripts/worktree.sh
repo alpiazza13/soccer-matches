@@ -39,19 +39,27 @@ case "$cmd" in
     ln -s "$main_root/venv" "$path/venv"
     [ -e "$main_root/backend/.env" ] && ln -s "$main_root/backend/.env" "$path/backend/.env"
     [ -e "$main_root/frontend/.env.local" ] && ln -s "$main_root/frontend/.env.local" "$path/frontend/.env.local"
+    # Claude Code's "always allow" choices (gitignored), so approvals carry over between sessions.
+    # Linked only if the main folder has one; otherwise the worktree keeps its own, removed with it.
+    settings_local="not present in the main folder, so not shared"
+    if [ -e "$main_root/.claude/settings.local.json" ]; then
+      ln -s "$main_root/.claude/settings.local.json" "$path/.claude/settings.local.json"
+      settings_local="shared (symlink)"
+    fi
     echo "Installing frontend packages (npm ci)…"
     (cd "$path/frontend" && npm ci --no-audit --no-fund --loglevel=error)
     echo
     echo "Worktree ready: $path"
     echo "Branch:         $branch (from origin/main $(git rev-parse --short origin/main))"
     echo "Shared:         venv/ (symlink); backend/.env and frontend/.env.local if present (symlinks)"
+    echo "Claude Code:    .claude/settings.local.json $settings_local"
     echo "Own:            frontend/node_modules"
     ;;
   remove)
     [ -n "$branch" ] || usage
     path="$main_root/.claude/worktrees/$branch"
     [ -d "$path" ] || { echo "error: no worktree at $path" >&2; exit 1; }
-    if [ -n "$(git -C "$path" status --porcelain --untracked-files=normal | grep -vE '^\?\? (venv|backend/\.env|frontend/\.env\.local)$' || true)" ]; then
+    if [ -n "$(git -C "$path" status --porcelain --untracked-files=normal | grep -vE '^\?\? (venv|backend/\.env|frontend/\.env\.local|\.claude/settings\.local\.json)$' || true)" ]; then
       echo "error: $path has uncommitted changes; commit or discard them first" >&2
       exit 1
     fi

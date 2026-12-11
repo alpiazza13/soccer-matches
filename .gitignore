@@ -135,3 +135,5 @@ logs/
 .claude/worktrees/
 # the venv symlink inside a worktree (venv/ above matches only a real folder)
 /venv
+# Claude Code's personal "always allow" choices: local to this machine, never in the public repo (#20)
+.claude/settings.local.json

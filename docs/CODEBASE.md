@@ -40,9 +40,9 @@ flowchart LR
 - `package.json` defines the monorepo package metadata and identifies `frontend` as the AWS Amplify app root.
 - `alembic.ini` points Alembic at `alembic/` and contains a placeholder SQLAlchemy URL for offline migration configuration.
 - `CODEBASE.md` is this implementation reference.
-- `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, and IDE artifacts.
+- `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
 - `.vscode/settings.json` adds `backend` to Python import paths and points the editor at `backend/venv/bin/python`.
-- `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents; `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)).
+- `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents (`.claude/settings.json` is shared; `.claude/settings.local.json` is personal and gitignored); `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)).
 
 ### Backend
 
