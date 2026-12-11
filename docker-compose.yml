@@ -1,0 +1,109 @@
+# Local stack: Postgres, migrations, made-up data, the backend and the frontend.
+#   docker compose up --build      then open http://localhost:3000
+# How-to, and what to do when the ports are taken: docs/backend/local_testing.md.
+#
+# Safety (CLAUDE.md rule 1):
+# - Ports are published on 127.0.0.1 only: the database password is `postgres`, so it must
+#   not be reachable from the rest of the network.
+# - Every setting is written here. backend/.env and frontend/.env.local are never mounted or
+#   sent to Docker (only backend/app, alembic/ and the frontend's source files are mounted;
+#   the Dockerfile.dev.dockerignore files limit the builds to the dependency lists).
+# - ENV=local: the refresh button never invokes the production sync Lambda.
+# - FOOTBALL_DATA_API_TOKEN comes from your shell, empty if unset (then a sync just records
+#   FAILED). If you set it, the refresh button calls the real API (rule 3).
+#
+# Parallel sessions (ADR-0002): there's no fixed project name on purpose. Compose names the
+# stack after the folder it runs from, so each worktree gets its own stack and its own database
+# volume, and a second stack fails to start because the ports (5434, 8000, 3000) are taken.
+# It can never take over another worktree's running stack. Don't set COMPOSE_PROJECT_NAME
+# (in the shell or a root .env): it would bring the shared name back. `docker compose ls` shows which
+# folder runs it.
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: Dockerfile.dev
+  environment: &backend-env
+    PYTHON_DOTENV_DISABLED: "1"
+    DATABASE_URL: postgresql://postgres:postgres@db:5432/matches
+    SECRET_KEY: compose-dev-only-signing-key-not-a-secret  # 32+ bytes, or PyJWT warns on every token
+    ENV: local
+  volumes:
+    - ./backend/app:/repo/backend/app
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: matches
+    ports:
+      - "127.0.0.1:5434:5432"  # 5432 and 5433 are often taken: a Homebrew Postgres, the test-postgres container
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d matches"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    working_dir: /repo
+    command: ["alembic", "upgrade", "head"]
+    volumes:
+      - ./backend/app:/repo/backend/app
+      - ./alembic:/repo/alembic
+      - ./alembic.ini:/repo/alembic.ini:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  seed:
+    <<: *backend
+    command: ["python", "-m", "app.scripts.seed_dev"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  backend:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      FOOTBALL_DATA_API_TOKEN: ${FOOTBALL_DATA_API_TOKEN:-}
+    command: ["uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000  # called by your browser, so the host's port
+    command: ["npx", "next", "dev", "--hostname", "0.0.0.0", "--port", "3000"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    # The source only: mounting all of frontend/ would bring in .env.local and the Mac's
+    # node_modules. A new top-level folder or config file in frontend/ needs a line here.
+    volumes:
+      - ./frontend/app:/app/app
+      - ./frontend/components:/app/components
+      - ./frontend/context:/app/context
+      - ./frontend/lib:/app/lib
+      - ./frontend/types:/app/types
+      - ./frontend/public:/app/public
+      - ./frontend/next.config.ts:/app/next.config.ts:ro
+      - ./frontend/tsconfig.json:/app/tsconfig.json:ro
+      - ./frontend/postcss.config.mjs:/app/postcss.config.mjs:ro
+      - ./frontend/eslint.config.mjs:/app/eslint.config.mjs:ro
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

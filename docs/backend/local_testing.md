@@ -2,6 +2,48 @@
 
 Run these from the repo root (the main folder or a worktree). The virtualenv is `venv/` at the root.
 
+## Run the whole app with Docker Compose
+One command starts Postgres, the migrations, made-up data, the backend and the frontend ([`docker-compose.yml`](../../docker-compose.yml)). It needs Docker Desktop running, nothing else: no `venv/`, no `node_modules`, no `.env` files.
+```
+docker compose up --build        # from the repo root; Ctrl+C stops it (add -d to run it in the background)
+```
+Then open http://localhost:3000, create an account (any email and a password of at least 12 characters: the database is local and made-up) and the match list shows about 30 made-up matches.
+
+| Service | What it does |
+|---|---|
+| `db` | `postgres:16`, on port **5434** of your Mac (5432 and 5433 are often taken: a Homebrew Postgres, the `test-postgres` container from §1). Its data lives in a Docker volume, so it survives restarts. A `test` database is created with it, for the tests below. |
+| `migrate` | `alembic upgrade head`, then exits. |
+| `seed` | `python -m app.scripts.seed_dev`, then exits: 2 competitions, 12 teams and 30 matches, all made-up (26 finished on the days before today, 4 scheduled after). It runs on every `up` and updates the same rows (through the sync's own upserts), so it never adds duplicates; the dates move with the day. It refuses any database but a Postgres on `localhost`, `127.0.0.1` or `db`. |
+| `backend` | `uvicorn --reload` on port 8000, with `backend/app` mounted: edits reload it. |
+| `frontend` | `next dev` on port 3000, with the source folders mounted: edits show up. |
+
+**What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, a dev-only `SECRET_KEY`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. The ports are published on `127.0.0.1` only, so nothing else on your network can reach the database (password `postgres`) or the API. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
+
+**Refresh Data.** With no football token, pressing it records a `FAILED` sync (the red "Last sync failed" under the button) and calls nothing; the route itself still answers "synced successfully" (CODEBASE §3). `FOOTBALL_DATA_API_TOKEN` is taken from your shell if set there: then the button calls the real API (free tier, 10 requests a minute; CLAUDE.md rule 3).
+
+**Everyday commands** (from the repo root, or the worktree you started it in):
+```
+docker compose ps                       # what runs; migrate and seed show "exited (0)" when they worked
+docker compose logs -f backend          # one service's output
+docker compose exec db psql -U postgres -d matches     # SQL on the app's database
+docker compose down                     # stop and remove the containers; the data stays
+docker compose down -v                  # ... and delete the database: the next up starts empty and re-seeds
+docker compose down -v --rmi local      # ... and this folder's images too (about 2 GB): before removing a worktree
+docker compose up --build               # after a change to backend/requirements.txt or frontend/package-lock.json
+```
+A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`). `tests/test_compose.py` fails until it has one (or is listed there as not needed).
+
+**Tests against it.** Use the usual test command with the Compose Postgres; the tests create and use their own `test_<branch>` database there, never `matches`:
+```
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/test ../venv/bin/python -m pytest -q
+```
+
+**One stack at a time.** The stack holds ports 5434, 8000 and 3000, the last two the same as the dev servers in §2, so only one worktree (or the main folder) runs it at a time ([working_with_agents.md](../working_with_agents.md#parallel-sessions)). Compose names each stack after its folder, so each worktree has its own containers and its own database volume, and a second one can't start:
+```
+Error response from daemon: ... Bind for 127.0.0.1:5434 failed: port is already allocated
+```
+`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's database volume and images (about 2 GB, named after the folder) stay until `docker compose down -v --rmi local`: run it there before `scripts/worktree.sh remove`. If you forget, `remove` warns and prints the command to run (`docker compose -p <folder> down -v --rmi local`, which works without the folder while the containers exist). `docker volume ls` (`<folder>_pgdata`) and `docker images` (`<folder>-backend`, `<folder>-frontend`) list leftovers; `--rmi local` only finds the images while the stack's containers exist, so after a plain `down` remove them by name with `docker rmi`, and a volume with `docker volume rm`.
+
 ## 1. Run the test suite
 The tests use a throwaway SQLite database and mock the football API, so they never touch Supabase or use your API token:
 ```
