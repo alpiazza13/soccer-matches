@@ -3,7 +3,7 @@ import sys
 from datetime import timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert
-from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
+from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
 
 
 # Add backend to path
@@ -146,7 +146,7 @@ def sync_data(event=None, context=None):
     print(f"Finished syncing db from {trigger_source}.")
 
 if __name__ == "__main__":
-    if "sqlite" in os.getenv("DATABASE_URL", ""):
+    if "sqlite" in get_settings().database_url:
         print("Refusing to run sync_data in test environment")
         raise SystemExit(1)
     sync_data()

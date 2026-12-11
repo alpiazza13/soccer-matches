@@ -1,6 +1,5 @@
 # app/utils/security.py
 
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Union
 from jose import jwt
@@ -10,6 +9,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from jose import JWTError, jwt
+from app.config import get_settings
 from app.database import get_db
 from app.models import User
 
@@ -17,12 +17,13 @@ from app.models import User
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # JWT Configuration
-SECRET_KEY = os.getenv("SECRET_KEY", "")
+# Fail fast at import: nothing that signs or checks tokens can run without it.
+SECRET_KEY = get_settings().secret_key or ""
 if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY is not set in the environment variables.")
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 1 week
+ACCESS_TOKEN_EXPIRE_MINUTES = get_settings().access_token_expire_minutes
 
 def hash_password(password: str) -> str:
     """Returns a hashed version of the plain-text password."""

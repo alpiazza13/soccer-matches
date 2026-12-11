@@ -7,6 +7,7 @@ from datetime import datetime
 import requests
 
 from app.services.football_api import FootballAPIClient
+from app.config import Settings
 
 
 class TestFootballAPIClient:
@@ -18,11 +19,23 @@ class TestFootballAPIClient:
         assert client.api_token == api_token
         assert client.headers == {"X-Auth-Token": api_token}
     
-    def test_init_without_api_token_raises_error(self):
+    def test_init_without_api_token_raises_error(self, monkeypatch):
         """Test that initialization without API token raises ValueError."""
-        with patch.dict("os.environ", {}, clear=True):
-            with pytest.raises(ValueError, match="API token is required"):
-                FootballAPIClient()
+        monkeypatch.setattr(
+            "app.services.football_api.get_settings",
+            lambda: Settings(football_data_api_token=None),
+        )
+        with pytest.raises(ValueError, match="API token is required"):
+            FootballAPIClient()
+
+    def test_init_uses_token_from_settings(self, monkeypatch):
+        """Without an explicit token, the client uses the settings token."""
+        monkeypatch.setattr(
+            "app.services.football_api.get_settings",
+            lambda: Settings(football_data_api_token="settings-token"),
+        )
+        client = FootballAPIClient()
+        assert client.headers == {"X-Auth-Token": "settings-token"}
     
     def test_get_matches_invalid_competition(self, api_token, mock_http_session):
         """Test that invalid competition raises ValueError."""

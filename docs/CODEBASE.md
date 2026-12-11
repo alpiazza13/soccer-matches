@@ -48,7 +48,7 @@ flowchart LR
 ### Backend
 
 - `backend/app/main.py` creates the FastAPI application and defines all HTTP routes.
-- `backend/app/config.py` contains synchronization and Lambda environment settings.
+- `backend/app/config.py` defines `Settings`, the one typed source of backend configuration (see §12), plus the sync constants `DEFAULT_SYNC_START_DATE` and `LOOKBACK_DAYS`.
 - `backend/app/database.py` creates the SQLAlchemy engine, declarative base, session factory, and FastAPI database dependency.
 - `backend/app/models.py` defines database tables and relationships.
 - `backend/app/schemas.py` defines Pydantic request and response models.
@@ -77,7 +77,7 @@ flowchart LR
 
 ### Database migration
 
-- `alembic/env.py` imports the backend metadata for autogeneration and loads `backend/.env` for online migrations.
+- `alembic/env.py` imports the backend metadata for autogeneration and, for online migrations, takes the database URL from `get_settings()`; it refuses to run if `DATABASE_URL` isn't set (see §10 item 5).
 - `alembic/versions/c1fd413d454f_recreate_initial_schema_baseline.py` creates the initial tables and indexes.
 
 ## 3. Backend application
@@ -86,14 +86,14 @@ flowchart LR
 
 `backend/app/main.py` creates a FastAPI app named `app` with title `Soccer Match Tracker API`, version `1.0.0`, and an empty lifespan context. It also creates `handler = Mangum(app)` for AWS Lambda/API Gateway integration.
 
-CORS allows:
+CORS allows the origins in the `cors_origins` setting (§12), read once when `main.py` is imported. By default:
 
 - `http://localhost:3000`
 - `https://matchesqueue.com`
 - `https://www.matchesqueue.com`
 - `https://main.d1hthutgtmryew.amplifyapp.com`
 
-Credentials, all methods, and all headers are enabled. There is also a catch-all `OPTIONS` route that returns manually specified CORS headers for the Amplify domain.
+Credentials, all methods, and all headers are enabled. Starlette's `CORSMiddleware` answers browser preflight requests (`OPTIONS` with `Origin` and `Access-Control-Request-Method`) itself, before routing: `200` with the origin echoed for an allowed origin, `400` without CORS headers otherwise. There is no `OPTIONS` route, so a plain `OPTIONS` request without those headers gets `405`.
 
 ### Public and authenticated routes
 
@@ -220,7 +220,7 @@ The synchronization service creates or updates the `matches_sync` record.
 
 ### Database initialization
 
-`backend/app/database.py` loads environment variables, reads `DATABASE_URL`, and defaults to `sqlite:///./soccer_tracker.db`. SQLite receives `check_same_thread=False`; other URLs receive no custom engine arguments. `get_db()` creates one session per request and closes it in a `finally` block.
+`backend/app/database.py` builds the engine from `get_settings().database_url` (default `sqlite:///./soccer_tracker.db`); a set-but-empty `DATABASE_URL` raises `RuntimeError` at import instead of falling back to the default. It needs no other setting, so the scheduled job, which sets only `DATABASE_URL`, can import it and `models.py`. SQLite receives `check_same_thread=False`; other URLs receive no custom engine arguments. `get_db()` creates one session per request and closes it in a `finally` block.
 
 ## 5. Pydantic schemas and API serialization
 
@@ -260,7 +260,7 @@ Unknown names raise `ValueError` before an HTTP request is made.
 
 ### Authentication and rate limiting
 
-The token comes from the constructor or `FOOTBALL_DATA_API_TOKEN`. Requests send it as `X-Auth-Token`. The client enforces six seconds between requests, equivalent to ten requests per minute. Time and sleeping are injected through `TimeProvider`, which allows tests to advance virtual time without waiting.
+The token comes from the constructor or, if none is passed, the `football_data_api_token` setting (`FOOTBALL_DATA_API_TOKEN`, §12); with neither, construction raises `ValueError`. Requests send it as `X-Auth-Token`. The client enforces six seconds between requests, equivalent to ten requests per minute. Time and sleeping are injected through `TimeProvider`, which allows tests to advance virtual time without waiting.
 
 ### Fetching and transformation
 
@@ -313,15 +313,15 @@ The match score is converted from the Pydantic object to a dictionary before bei
 - `source == aws.events` → `scheduled`
 - another source → that source, defaulting to `manual`
 
-The module’s CLI entry point refuses to run when `DATABASE_URL` contains `sqlite`, then calls `sync_data()`.
+The module’s CLI entry point refuses to run when the database URL setting contains `sqlite` (including the default), then calls `sync_data()`.
 
 ## 8. Authentication and security
 
 `backend/app/utils/security.py` uses Passlib’s bcrypt scheme and `python-jose` JWTs.
 
-- `SECRET_KEY` must be set at import time; an empty value raises `RuntimeError`.
+- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`.
 - JWT algorithm is HS256.
-- Tokens expire after seven days by default.
+- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default seven days).
 - The subject (`sub`) contains the user email.
 - `get_current_user()` decodes the bearer token, requires a subject, looks up the email, and returns `401` for decode or lookup failures.
 
@@ -390,7 +390,7 @@ The current implementation has several important contract details and inconsiste
 2. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
 3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns only the last synchronization time and freshness indicator.
 4. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect.
-5. **Alembic URL behavior:** Online migrations read `DATABASE_URL` from `backend/.env`; if absent, they construct an engine from an empty URL. Offline migrations use the placeholder URL in `alembic.ini`.
+5. **Alembic URL behavior:** Online migrations use `get_settings().database_url`: the `DATABASE_URL` environment variable, else `backend/.env` (unless `PYTHON_DOTENV_DISABLED` is set). If neither sets it, `env.py` raises `DATABASE_URL is not set` instead of falling back to the local SQLite default. Offline migrations use the placeholder URL in `alembic.ini`.
 6. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
 7. **Potential duplicate user-match rows:** The model has no composite unique constraint on `(user_id, match_id)`. The endpoint normally reuses the first row, but concurrent requests could create duplicates.
 8. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
@@ -401,7 +401,8 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 - `conftest.py` defines test engines, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers successful login and invalid credentials.
-- `test_football_api.py` covers token requirements, competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
+- `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
+- `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering, validation formatting, sync execution modes, sync freshness, Lambda failures, and status responses.
 - `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
@@ -410,19 +411,35 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `test_user_interactions.py` covers ORM relationships between users, matches, and user-match rows.
 - `test_user_logic.py` covers account creation, duplicate/short-password validation, completion toggling, missing matches/users, per-user isolation, profile access, deletion, cascade behavior, settings changes, and the currently non-enforced verification concept.
 
-The fixtures use a session-scoped SQLite file and function-scoped transactions. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
+The fixtures use a session-scoped SQLite file and function-scoped transactions. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
 CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13. There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
 
 ## 12. Configuration and runtime requirements
 
-### Backend environment variables
+### Backend settings
 
-- `DATABASE_URL`: SQLAlchemy database URL; defaults to local SQLite in application code.
-- `SECRET_KEY`: required for importing the security module and signing/verifying JWTs.
-- `FOOTBALL_DATA_API_TOKEN`: required unless a token is passed directly to `FootballAPIClient`.
-- `ENV`: when equal to `production` case-insensitively, enables Lambda dispatch for sync.
-- `LAMBDA_FUNCTION_NAME`: Lambda function name; defaults to `soccer-match-tracker-sync-worker`.
+All backend configuration is the `Settings` class in `backend/app/config.py` (pydantic-settings). Code reads it with `get_settings()`, which builds it once per process and caches it; routes that need it take `Depends(get_settings)` so tests can override it. Nothing calls `load_dotenv()` or reads `os.environ` for configuration.
+
+Where values come from, highest priority first:
+
+1. Environment variables (names are case-insensitive). In AWS, the Lambda configuration; in the scheduled job, the workflow's `env:`.
+2. `backend/.env`, found by absolute path from `config.py`, so it's the same file whether the process starts in `backend/` (uvicorn), the repo root (Alembic, the scheduled job) or elsewhere. It isn't in the Lambda image. Keys that aren't settings (e.g. `SUPABASE_URL`) are ignored. Unlike `load_dotenv()`, its values are not copied into `os.environ`.
+3. The defaults below.
+
+If `PYTHON_DOTENV_DISABLED` is set to `1`, `true`, `t`, `yes` or `y` (any case), `backend/.env` is not read at all; this is what the test command relies on.
+
+| Variable | Default | Used by |
+|---|---|---|
+| `DATABASE_URL` | `sqlite:///./soccer_tracker.db` | `database.py`, which raises at import if it's set but empty (how a missing GitHub Actions secret arrives). The scheduled job and Alembic refuse to run if it isn't set (`Settings.is_set`); `sync_db`'s CLI refuses SQLite. |
+| `SECRET_KEY` | none | `utils/security.py`, which raises `RuntimeError` at import when it's empty. Optional in `Settings` so code that only needs the database can import without it. |
+| `FOOTBALL_DATA_API_TOKEN` | none | `FootballAPIClient`, which raises `ValueError` when constructed without a token passed in or set. |
+| `ENV` | `local` | `production` (any case) makes `POST /api/matches/sync` invoke the worker Lambda (`Settings.use_lambda_for_sync`). |
+| `LAMBDA_FUNCTION_NAME` | `soccer-match-tracker-sync-worker` | The Lambda invoked for sync in production. |
+| `CORS_ORIGINS` | the four origins in §3 | `CORSMiddleware`. From the environment, a JSON list: `CORS_ORIGINS='["https://a.example","https://b.example"]'`. Replaces the defaults, doesn't add to them. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | JWT lifetime in `utils/security.py`. |
+
+All settings are read once per process (`get_settings()` is cached, and CORS origins, `SECRET_KEY`, the token lifetime and the database URL are also captured at import), so a change takes effect only when the process starts: a Lambda picks it up in a new execution environment, which AWS starts after the configuration is saved.
 
 ### Frontend environment variable
 

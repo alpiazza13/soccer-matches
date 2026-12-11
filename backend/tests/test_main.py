@@ -175,13 +175,13 @@ class TestSyncEndpoint:
         assert response.status_code == 401
         mock_perform.assert_not_called()
 
-    def test_trigger_sync_direct_execution(self, client_with_db, monkeypatch, session_test_user):
+    def test_trigger_sync_direct_execution(self, client_with_db, monkeypatch, session_test_user, override_settings):
         """Verify the endpoint executes sync directly when ENV is not 'production'."""
         mock_perform = MagicMock()
         monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
         monkeypatch.setattr("app.main.perform_sync", mock_perform)
         monkeypatch.setattr("app.main.update_sync_metadata", MagicMock())
-        monkeypatch.setattr("app.main.USE_LAMBDA_FOR_SYNC", False)
+        override_settings(env="local")
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
         
@@ -192,14 +192,14 @@ class TestSyncEndpoint:
         }
         mock_perform.assert_called_once()
 
-    def test_trigger_sync_lambda_invocation(self, client_with_db, monkeypatch, session_test_user):
+    def test_trigger_sync_lambda_invocation(self, client_with_db, monkeypatch, session_test_user, override_settings):
         """Verify the endpoint invokes Lambda when ENV is 'production'."""
         mock_lambda = MagicMock()
         mock_invoke = MagicMock()
         mock_lambda.invoke = mock_invoke
         
         monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
-        monkeypatch.setattr("app.main.USE_LAMBDA_FOR_SYNC", True)
+        override_settings(env="Production", lambda_function_name="test-sync-worker")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
@@ -207,6 +207,7 @@ class TestSyncEndpoint:
         assert response.status_code == 200
         assert "background" in response.json()["message"]
         mock_invoke.assert_called_once()
+        assert mock_invoke.call_args.kwargs["FunctionName"] == "test-sync-worker"
 
     def test_trigger_sync_skipped_when_fresh(self, client_with_db, monkeypatch, session_test_user):
         """Verify sync is skipped if the service says data is already fresh."""
@@ -220,7 +221,7 @@ class TestSyncEndpoint:
         assert "already fresh" in response.json()["message"]
         mock_perform.assert_not_called()
 
-    def test_trigger_sync_lambda_failure_propagates(self, client_with_db, monkeypatch, session_test_user):
+    def test_trigger_sync_lambda_failure_propagates(self, client_with_db, monkeypatch, session_test_user, override_settings):
         """Verify that Lambda invocation failure is propagated (no fallback)."""
         mock_lambda = MagicMock()
         mock_invoke = MagicMock(side_effect=Exception("Lambda Service Error"))
@@ -229,7 +230,7 @@ class TestSyncEndpoint:
         mock_update = MagicMock()
         
         monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
-        monkeypatch.setattr("app.main.USE_LAMBDA_FOR_SYNC", True)
+        override_settings(env="production")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
         monkeypatch.setattr("app.main.update_sync_metadata", mock_update)
         
@@ -239,7 +240,7 @@ class TestSyncEndpoint:
         # Verify metadata was updated with FAILED status
         mock_update.assert_called_with(ANY, "matches_sync", status="FAILED", error="Lambda Service Error")
 
-    def test_trigger_sync_failure_updates_metadata(self, client_with_db, monkeypatch, session_test_user):
+    def test_trigger_sync_failure_updates_metadata(self, client_with_db, monkeypatch, session_test_user, override_settings):
         """Verify metadata is updated on failure."""
         mock_perform = MagicMock(side_effect=Exception("API Down"))
         mock_update = MagicMock()
@@ -247,7 +248,7 @@ class TestSyncEndpoint:
         monkeypatch.setattr("app.main.get_sync_freshness", lambda db, key: False)
         monkeypatch.setattr("app.main.perform_sync", mock_perform)
         monkeypatch.setattr("app.main.update_sync_metadata", mock_update)
-        monkeypatch.setattr("app.main.USE_LAMBDA_FOR_SYNC", False)
+        override_settings(env="local")
 
         # Mock DB methods to prevent transaction deassociation warnings
         monkeypatch.setattr("sqlalchemy.orm.Session.rollback", lambda x: None)

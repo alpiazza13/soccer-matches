@@ -1,4 +1,3 @@
-import os
 import requests
 from datetime import datetime, timedelta
 from typing import List, Dict, Tuple
@@ -6,6 +5,7 @@ from http.client import responses
 
 from app.utils.time_provider import TimeProvider, SystemTimeProvider, DatetimeProvider, SystemDatetimeProvider
 from app.schemas import MatchSchema, TeamSchema, CompetitionSchema
+from app.config import get_settings
 
 
 class FootballAPIClient:
@@ -40,7 +40,7 @@ class FootballAPIClient:
         
         Args:
             api_token: API token for Football Data API. If not provided, 
-                      will try to get from FOOTBALL_DATA_API_TOKEN env var.
+                      uses the FOOTBALL_DATA_API_TOKEN setting.
             http_session: HTTP session for making requests. If not provided,
                          uses requests module directly (for backward compatibility).
             time_provider: Provider for time operations. If not provided,
@@ -48,7 +48,7 @@ class FootballAPIClient:
             datetime_provider: Provider for datetime operations. If not provided,
                               uses SystemDatetimeProvider.
         """
-        self.api_token = api_token or os.getenv("FOOTBALL_DATA_API_TOKEN")
+        self.api_token = api_token or get_settings().football_data_api_token
         if not self.api_token:
             raise ValueError("API token is required. Set FOOTBALL_DATA_API_TOKEN environment variable.")
         

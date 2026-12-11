@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from mangum import Mangum
 
-from fastapi import FastAPI, HTTPException, Depends, Request, Response
+from fastapi import FastAPI, HTTPException, Depends
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
@@ -29,7 +29,7 @@ from app.schemas import (
     UserSettingsUpdate,
 )
 from app.utils.security import hash_password, verify_password, create_access_token, get_current_user
-from app.config import USE_LAMBDA_FOR_SYNC, LAMBDA_FUNCTION_NAME
+from app.config import Settings, get_settings
 
 
 
@@ -48,26 +48,12 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000",
-                   "https://matchesqueue.com",
-                   "https://www.matchesqueue.com", 
-                   "https://main.d1hthutgtmryew.amplifyapp.com"],
+    allow_origins=get_settings().cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.options("/{rest_of_path:path}")
-async def handle_options(request: Request, rest_of_path: str):
-    return Response(
-        status_code=200,
-        headers={
-            "Access-Control-Allow-Origin": "https://main.d1hthutgtmryew.amplifyapp.com",
-            "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE, PUT",
-            "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        }
-    )
+# Preflight (OPTIONS) requests are answered by CORSMiddleware above, before routing.
 
 @app.get("/")
 async def root():
@@ -165,6 +151,7 @@ def login_for_access_token(
 def trigger_sync(
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ):
     """
     Manually triggers a sync with the Football API to update local matches.
@@ -175,11 +162,11 @@ def trigger_sync(
         if get_sync_freshness(db, "matches_sync"):
             return {"success": True, "message": "Data is already fresh."}
         
-        if USE_LAMBDA_FOR_SYNC:
+        if settings.use_lambda_for_sync:
             # Offload to Lambda for async execution
             lambda_client = boto3.client('lambda')
             lambda_client.invoke(
-                FunctionName=LAMBDA_FUNCTION_NAME,
+                FunctionName=settings.lambda_function_name,
                 InvocationType='Event',
                 Payload=json.dumps({"source": "manual_api_trigger"})
             )

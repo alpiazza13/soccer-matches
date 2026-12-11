@@ -1,22 +1,24 @@
-import os
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
+from app.config import get_settings
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./soccer_tracker.db")
+DATABASE_URL = get_settings().database_url
+
+# Set but empty (e.g. a missing GitHub Actions secret): fail clearly rather than
+# with SQLAlchemy's "Could not parse URL", and never fall back to the SQLite default.
+if not DATABASE_URL:
+	raise RuntimeError("DATABASE_URL is set but empty: give it a database URL.")
 
 engine_args = {}
-if DATABASE_URL:
-	try:
-		driver = make_url(DATABASE_URL).get_backend_name()
-	except Exception:
-		driver = None
+try:
+	driver = make_url(DATABASE_URL).get_backend_name()
+except Exception:
+	driver = None
 
-	if driver == "sqlite":
-		engine_args["connect_args"] = {"check_same_thread": False}
+if driver == "sqlite":
+	engine_args["connect_args"] = {"check_same_thread": False}
 
 engine = create_engine(DATABASE_URL, **engine_args)
 
