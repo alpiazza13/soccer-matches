@@ -3,10 +3,12 @@
 #
 #   scripts/hooks/gitleaks.sh staged             staged changes        (.githooks/pre-commit)
 #   scripts/hooks/gitleaks.sh message <file>     a commit message      (.githooks/commit-msg)
-#   scripts/hooks/gitleaks.sh range <git-log>    commits, e.g. origin/main..HEAD (/implement, reviewer, .githooks/pre-push)
+#   scripts/hooks/gitleaks.sh range <git-log>    commits' changes (merge resolutions included) and messages,
+#                                                e.g. origin/main..HEAD or --all (/implement, reviewer, .githooks/pre-push)
 #
 # Output is only rule id, file, line, commit and fingerprint (finding.tmpl), never the value or the line around it:
-# agents run this and their output is logged. Fails closed: no gitleaks, no commit or push.
+# agents run this and their output is logged. Fails closed: no gitleaks, an unreadable range, a gitleaks error or a
+# rules override blocks.
 set -eu
 
 mode="${1:-}"
@@ -17,26 +19,42 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   echo "gitleaks is not installed (brew install gitleaks). Blocked." >&2
   exit 1
 fi
+# gitleaks replaces its default rules with a config from these variables or a .gitleaks.toml in the scanned folder,
+# which could switch every rule off. ADR-0005: default rules only.
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+if [ -e "$root/.gitleaks.toml" ]; then
+  echo "gitleaks.sh: .gitleaks.toml would replace the default rules (ADR-0005). Remove it. Blocked." >&2
+  exit 1
+fi
 
-report="$(mktemp "${TMPDIR:-/tmp}/gitleaks-report.XXXXXX")"
-trap 'rm -f "$report"' EXIT
+reports="$(mktemp -d "${TMPDIR:-/tmp}/gitleaks-report.XXXXXX")"
+trap 'rm -rf "$reports"' EXIT
 set -- "$@" ""   # so "$2" exists below even when it wasn't given
 
-run() {
+status=0
+found=""
+# scan <name> <gitleaks args…>: one gitleaks run with value-free output to its own report; keeps the worst status.
+scan() {
+  name="$1"; shift
+  s=0
   gitleaks "$@" --redact --no-banner --log-level error \
-    --report-format template --report-template "$template" --report-path "$report"
+    --report-format template --report-template "$template" --report-path "$reports/$name" || s=$?
+  if [ "$s" -ne 0 ]; then
+    status="$s"
+    grep -q . "$reports/$name" 2>/dev/null && found="$found $name"
+  fi
+  return 0
 }
 
-status=0
 case "$mode" in
   staged)
     where="the staged changes"
-    run git --pre-commit --staged "$root" || status=$?
+    scan changes git --pre-commit --staged "$root"
     ;;
   message)
     where="the commit message"
     [ -n "$2" ] || { echo "usage: gitleaks.sh message <file>" >&2; exit 2; }
-    run stdin <"$2" || status=$?
+    scan messages stdin <"$2"
     ;;
   range)
     where="commits $2"
@@ -47,7 +65,13 @@ case "$mode" in
       echo "gitleaks.sh: git can't read the range \"$2\"; nothing was checked. Blocked." >&2
       exit 1
     fi
-    run git --log-opts="$2" "$root" || status=$?
+    # Plain git log -p shows no diff for merge commits; first-parent shows what a merge (and its conflict
+    # resolution) changed on the branch.
+    scan changes git --log-opts="--diff-merges=first-parent $2" "$root"
+    # gitleaks git reads only the changes. Messages: commit-msg covers them unless --no-verify skipped it.
+    # shellcheck disable=SC2086
+    git log --format='%H%n%B' $2 -- >"$reports/messages.txt"
+    scan messages stdin <"$reports/messages.txt"
     ;;
   *)
     echo "usage: gitleaks.sh staged | message <file> | range <git-log range>" >&2
@@ -55,16 +79,17 @@ case "$mode" in
     ;;
 esac
 
-if [ "$status" -ne 0 ]; then
-  if grep -q . "$report"; then
-    echo "gitleaks: possible secret in $where (values not shown):" >&2
-    cat "$report" >&2
-    echo "" >&2
-    echo "Remove it, or if it's a false positive see docs/working_with_agents.md#secret-scanning. Don't bypass with --no-verify." >&2
-  else
-    echo "gitleaks failed (exit $status) without reporting a finding; nothing was checked. Blocked." >&2
-  fi
-else
+if [ "$status" -eq 0 ]; then
   echo "gitleaks: no secrets in $where."
+elif [ -n "$found" ]; then
+  echo "gitleaks: possible secret in $where (values not shown):" >&2
+  for name in $found; do
+    [ "$mode" = range ] && echo "  in the $name:" >&2
+    cat "$reports/$name" >&2
+    echo "" >&2
+  done
+  echo "Remove it, or if it's a false positive see docs/working_with_agents.md#secret-scanning. Don't bypass with --no-verify." >&2
+else
+  echo "gitleaks failed (exit $status) without reporting a finding; nothing was checked. Blocked." >&2
 fi
 exit "$status"

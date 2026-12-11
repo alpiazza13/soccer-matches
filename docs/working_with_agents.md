@@ -44,7 +44,7 @@ The setting lives in the shared `.git/config`, so it covers the main folder and 
 |---|---|---|
 | `git commit` | `.githooks/pre-commit` | the staged changes |
 | `git commit` | `.githooks/commit-msg` | the commit message |
-| `git push` | `.githooks/pre-push` | every commit being pushed that the remote doesn't have yet (catches `--no-verify` commits) |
+| `git push` | `.githooks/pre-push` | every commit being pushed that the remote doesn't have yet: its changes (merge conflict resolutions included) and its message, so it catches `--no-verify` commits |
 | `/implement` and the reviewer, before every push | by hand | `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` |
 
 A finding blocks the commit or push and prints only the rule ID, file, line and fingerprint, never the value (agents' output is logged):
@@ -53,12 +53,12 @@ gitleaks: possible secret in the staged changes (values not shown):
 
   aws-access-token  cfg.py:1  (fingerprint cfg.py:aws-access-token:1)
 ```
-The scripts fail closed: without gitleaks, with a range git can't read, or when gitleaks errors, they block. To scan the whole history yourself: `gitleaks git --redact --no-banner .` (exit 0 and "no leaks found" when clean; it was clean when the hooks were added).
+The scripts fail closed: without gitleaks, with a range git can't read, when gitleaks errors, or when a `.gitleaks.toml` or the `GITLEAKS_CONFIG` variables would replace the default rules, they block. To scan the whole history (every branch, changes and messages) yourself: `sh scripts/hooks/gitleaks.sh range --all` ("no secrets in commits --all" when clean; it was clean when the hooks were added). Use the script rather than plain `gitleaks git`, whose output shows the matched line.
 
 **When it blocks:**
 - A real secret: remove it and commit again. If it's already in a commit (pushed or not), rotate it (a new database password, `SECRET_KEY` or token) and ask before rewriting history; agents never do either.
-- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR.
-- Don't use `--no-verify`. If you do, the pre-push hook still scans those commits.
+- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR. In a commit message, reword it instead.
+- Don't use `--no-verify`. If you do, the pre-push hook still scans those commits' changes and messages.
 
 gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
 
