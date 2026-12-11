@@ -28,6 +28,7 @@ docker compose logs -f backend          # one service's output
 docker compose exec db psql -U postgres -d matches     # SQL on the app's database
 docker compose down                     # stop and remove the containers; the data stays
 docker compose down -v                  # ... and delete the database: the next up starts empty and re-seeds
+docker compose down -v --rmi local      # ... and this folder's images too (about 2 GB): before removing a worktree
 docker compose up --build               # after a change to backend/requirements.txt or frontend/package-lock.json
 ```
 A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`).
@@ -41,7 +42,7 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 ```
 Error response from daemon: ... Bind for 127.0.0.1:5434 failed: port is already allocated
 ```
-`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's volume stays until `docker compose down -v`: run it before `scripts/worktree.sh remove`. `docker volume ls` lists leftovers (`<folder>_pgdata`).
+`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's database volume and images (about 2 GB, named after the folder) stay until `docker compose down -v --rmi local`: run it there before `scripts/worktree.sh remove`, since afterwards Compose can't find the stack's file. `docker volume ls` (`<folder>_pgdata`) and `docker images` (`<folder>-backend`, `<folder>-frontend`) list leftovers; `--rmi local` only finds the images while the stack's containers exist, so after a plain `down` remove them by name with `docker rmi`, and a volume with `docker volume rm`.
 
 ## 1. Run the test suite
 The tests use a throwaway SQLite database and mock the football API, so they never touch Supabase or use your API token:
