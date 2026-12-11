@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run. Runs on main are never cancelled, so every merge commit
+# gets its own result (the release gate in /implement waits for that commit's run).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:

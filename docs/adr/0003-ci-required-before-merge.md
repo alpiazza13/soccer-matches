@@ -10,10 +10,10 @@ Until now nothing ran on pull requests; the only workflow was the scheduled `wee
 - `.github/workflows/ci.yml` runs on every pull request and every push to `main`, with two jobs:
   - `backend`: Python 3.13 (the Lambda image's version), `pip install -r backend/requirements.txt`, and the CLAUDE.md test command (`.env` loading off, throwaway SQLite database, dummy key).
   - `frontend`: Node from `frontend/.nvmrc`, `npm ci`, `npx tsc --noEmit`, `npm run lint` and `npm run build` with a placeholder `NEXT_PUBLIC_API_URL`.
-- The workflow uses no secrets, a read-only token (`permissions: contents: read`), actions pinned to commit SHAs, and cancels runs made obsolete by a newer push.
+- The workflow uses no secrets, a read-only token (`permissions: contents: read`) and actions pinned to commit SHAs. A new push to a PR cancels that PR's older run; runs on `main` are never cancelled, so each merge commit gets its own result.
 - Lint runs with `continue-on-error` until the 4 errors already on `main` are fixed (#16). That issue makes it blocking.
-- `backend` and `frontend` are **required status checks** on `main` (a repo setting the owner turns on: [working_with_agents.md](../working_with_agents.md#ci-and-merging)). "Require branches to be up to date" stays off, because `/implement` merges `main` into the branch before every push.
-- `/implement` reports `gh pr checks` at hand-off, and after a merge waits for CI on `main` to pass before suggesting a backend deploy or migration.
+- `backend` and `frontend` are **required status checks** on `main` (a repo setting the owner turns on: [working_with_agents.md](../working_with_agents.md#ci-and-merging)). "Require branches to be up to date" stays off. `/implement` merges `main` into the branch before each push, but only if `main` has moved by then, so two PRs that each pass can still break `main` once both are merged. The run on `main` after each merge catches that, and `/implement` waits for it before any backend release. Turning the setting on would force a re-merge and re-run of every open PR after each merge; not worth it for a solo repo.
+- `/implement` reports `gh pr checks` at hand-off, and after a merge waits for CI to pass on the merge commit before suggesting a backend deploy or migration.
 
 ## Alternatives considered
 - CI without required checks: a red ✗ still leaves Merge enabled, so the safety net depends on remembering to look. The cost of requiring them is small (an admin can bypass in an emergency).

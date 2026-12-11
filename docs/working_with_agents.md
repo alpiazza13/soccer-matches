@@ -17,7 +17,7 @@ The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it
 **Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. To set it up once (GitHub lists a check only after it has run at least once, e.g. on the PR that added CI):
 1. GitHub → the repo → **Settings → Branches** → **Add branch ruleset** (or "Add classic branch protection rule") for `main`.
 2. Turn on **Require status checks to pass**, and add `backend` and `frontend`.
-3. Leave "Require branches to be up to date before merging" off: `/implement` already merges `main` into the branch before every push.
+3. Leave "Require branches to be up to date before merging" off (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
 4. Save. Check: an open PR with a failing check shows Merge as blocked.
 
 As the repo admin you can still bypass it in an emergency; say why in the PR when you do.
