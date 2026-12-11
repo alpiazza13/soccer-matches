@@ -44,3 +44,30 @@ If 403 forbidden error occurs, run below to reauthenticate, and then run push co
 	```
 
 4. Navigate to `soccer-match-tracker-api` lambda, go to **Code**, click **Deploy new image**, make sure `arm64` is selcted under **Architecture**, click **Browse images** and select latest, click **Save**. Do the same for `soccer-match-tracker-sync-worker`
+
+    **Or, from the terminal (same result):** point both Lambdas at the image you just pushed, by its digest rather than the `latest` tag, so both run exactly that build even if another push happens in between. Run it in the same terminal as steps 0–3 (it uses `AWS_ACCOUNT_ID`):
+
+    Bash
+
+    ```
+    DIGEST=$(aws ecr describe-images --region us-east-2 --repository-name soccer-match-tracker-backend --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text)
+    echo "$DIGEST"
+    for fn in soccer-match-tracker-api soccer-match-tracker-sync-worker; do
+      aws lambda update-function-code --region us-east-2 --function-name "$fn" --image-uri "${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend@${DIGEST}" --query LastUpdateStatus --output text
+      aws lambda wait function-updated --region us-east-2 --function-name "$fn" && echo "$fn updated"
+    done
+    ```
+
+    _(`echo "$DIGEST"` should print `sha256:` followed by 64 characters, the digest step 3 ended with (`latest: digest: sha256:…`); if it doesn't, stop. Each `update-function-code` prints `InProgress`, then `<function> updated` once it's done (usually under a minute). The architecture (arm64) and the sync worker's own command (`app.scripts.sync_db.sync_data`) are kept, as with the console. Write `${AWS_ACCOUNT_ID}` with the braces: in zsh, a `:l` right after a bare variable name is read as a lowercase modifier.)_
+
+5. **Check both Lambdas run the new image** (read-only; it prints only the digest, not the account ID):
+
+    Bash
+
+    ```
+    for fn in soccer-match-tracker-api soccer-match-tracker-sync-worker; do
+      echo "$fn: $(aws lambda get-function --region us-east-2 --function-name "$fn" --query 'Code.ResolvedImageUri' --output text | sed 's/.*@//')"
+    done
+    ```
+
+    _Both lines should show the same `sha256:…` as step 3. Then open the live `/health` endpoint (API Gateway `soccer-match-tracker-gateway`, us-east-2), which should return `{"status":"healthy"}`, and sign in on matchesqueue.com to check the match list loads._
