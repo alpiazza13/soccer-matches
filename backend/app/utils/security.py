@@ -3,11 +3,14 @@
 
 from datetime import datetime, timedelta, timezone
 
+import logging
+
+import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
-from pwdlib.exceptions import PwdlibError
+from pwdlib.exceptions import HashVerificationError, UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlalchemy.orm import Session
@@ -16,13 +19,16 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import User
 
+logger = logging.getLogger(__name__)
+
 # New hashes use Argon2id with OWASP's minimum settings (19 MiB, 2 passes, 1 lane),
 # sized for a small Lambda (ADR-0007). Hashes made with other settings, and bcrypt
 # hashes from before pwdlib, still verify and are upgraded at the next login.
+_bcrypt_hasher = BcryptHasher()
 password_hash = PasswordHash(
     (
         Argon2Hasher(memory_cost=19456, time_cost=2, parallelism=1),
-        BcryptHasher(),
+        _bcrypt_hasher,
     )
 )
 
@@ -41,22 +47,35 @@ def hash_password(password: str) -> str:
     return password_hash.hash(password)
 
 
-def verify_and_update_password(plain_password: str, hashed_password: str) -> tuple[bool, str | None]:
+def verify_and_update_password(
+    plain_password: str, hashed_password: str, user_id: int | None = None
+) -> tuple[bool, str | None]:
     """Checks the password; returns (valid, new_hash). `new_hash` is set when the
     stored hash should be replaced (bcrypt, or Argon2 with other settings).
 
-    A hash the hashers refuse counts as a wrong password, not an error: bcrypt 5
-    raises for a password over 72 bytes checked against a bcrypt hash, and that
-    must be a 401, not a 500."""
+    Passlib and bcrypt < 5 cut passwords to 72 bytes before hashing; bcrypt 5
+    raises instead. So a longer password against a bcrypt hash is checked on its
+    first 72 bytes, as it was stored, and, if right, rehashed whole with Argon2.
+
+    A stored hash no hasher recognises counts as a wrong password and is logged
+    (with `user_id`, never the hash). Other pwdlib errors, such as Argon2 failing
+    to make the new hash, are server errors and propagate."""
+    password_bytes = plain_password.encode("utf-8")
+    if len(password_bytes) > 72 and _bcrypt_hasher.identify(hashed_password):
+        try:
+            valid = bcrypt.checkpw(password_bytes[:72], hashed_password.encode("utf-8"))
+        except ValueError:  # malformed bcrypt hash
+            valid = False
+        return (True, hash_password(plain_password)) if valid else (False, None)
+
     try:
         return password_hash.verify_and_update(plain_password, hashed_password)
-    except PwdlibError:
+    except UnknownHashError:
+        # The exception's message contains the hash: don't log it.
+        logger.warning("Stored password hash not recognised (user id %s)", user_id)
         return False, None
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Checks if the provided password matches the stored hash."""
-    return verify_and_update_password(plain_password, hashed_password)[0]
+    except HashVerificationError:
+        return False, None
 
 
 def create_access_token(user_id: int, expires_delta: timedelta | None = None) -> str:

@@ -43,7 +43,9 @@ def login_for_access_token(
 
     valid, new_hash = (False, None)
     if user:
-        valid, new_hash = verify_and_update_password(form_data.password, user.hashed_password)
+        valid, new_hash = verify_and_update_password(
+            form_data.password, user.hashed_password, user_id=user.id
+        )
     if not valid:
         raise HTTPException(
             status_code=401,

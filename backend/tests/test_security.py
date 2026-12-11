@@ -1,21 +1,32 @@
 """Unit tests for app/utils/security.py: pwdlib hashing and PyJWT tokens."""
+import logging
 from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
+from pwdlib.exceptions import HashGenerationError
 
+from app.utils import security
 from app.utils.security import (
     ALGORITHM,
     SECRET_KEY,
     create_access_token,
     hash_password,
     verify_and_update_password,
-    verify_password,
 )
 
 # bcrypt hash of a made-up password, as passlib stored hashes before #11.
 OLD_BCRYPT_PASSWORD = "old-bcrypt-made-up-pw"
 OLD_BCRYPT_HASH = "$2b$04$KzanoFeXiB8MBVgjOT6VreaXXv6DJsj6jbV/uvmuv4SsSYstFJd6C"
+
+# A made-up 96-byte password, and the hash passlib/bcrypt < 5 stored for it:
+# bcrypt of its first 72 bytes (they cut longer passwords silently).
+LONG_OLD_PASSWORD = "long-made-up-pw-" * 6
+LONG_OLD_BCRYPT_HASH = "$2b$04$00T/aMUtWbbgRQ5WjRhQXue4UkrLiX3tnSzO96ZGVXcFCNxBJL6JK"
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return verify_and_update_password(plain_password, hashed_password)[0]
 
 
 # 1. Password hashing
@@ -67,13 +78,44 @@ def test_argon2_hash_with_other_settings_is_upgraded():
     assert new_hash.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
 
 
-def test_password_over_72_bytes_against_bcrypt_hash_is_just_wrong():
-    # bcrypt 5 raises for passwords over 72 bytes; that must not become a 500.
+def test_long_password_still_matches_its_old_truncated_bcrypt_hash():
+    # bcrypt 5 raises for passwords over 72 bytes; the old hash was made from the
+    # first 72, so the right password must still sign in, and be rehashed whole.
+    valid, new_hash = verify_and_update_password(LONG_OLD_PASSWORD, LONG_OLD_BCRYPT_HASH)
+
+    assert valid is True
+    assert new_hash.startswith("$argon2id$")
+    assert verify_password(LONG_OLD_PASSWORD, new_hash) is True
+    assert verify_password(LONG_OLD_PASSWORD[:72], new_hash) is False
+
+
+def test_wrong_long_password_against_bcrypt_hash_is_just_wrong():
     assert verify_and_update_password("a" * 100, OLD_BCRYPT_HASH) == (False, None)
+    assert verify_and_update_password("a" * 100, LONG_OLD_BCRYPT_HASH) == (False, None)
 
 
-def test_unrecognised_hash_is_just_wrong():
-    assert verify_password("anything", "not-a-real-hash") is False
+def test_long_password_against_argon2_hash_works():
+    hashed = hash_password(LONG_OLD_PASSWORD)
+    assert verify_and_update_password(LONG_OLD_PASSWORD, hashed) == (True, None)
+    assert verify_password(LONG_OLD_PASSWORD[:72], hashed) is False
+
+
+def test_unrecognised_hash_is_wrong_and_logged_without_the_hash(caplog):
+    with caplog.at_level(logging.WARNING, logger="app.utils.security"):
+        assert verify_and_update_password("anything", "not-a-real-hash", user_id=7) == (False, None)
+
+    assert "user id 7" in caplog.text
+    assert "not-a-real-hash" not in caplog.text
+
+
+def test_failing_to_make_the_new_hash_is_an_error_not_a_wrong_password(monkeypatch):
+    # e.g. Argon2 running out of memory: must surface as a 500, not a 401.
+    def fail(*args, **kwargs):
+        raise HashGenerationError()
+
+    monkeypatch.setattr(security.password_hash, "verify_and_update", fail)
+    with pytest.raises(HashGenerationError):
+        verify_and_update_password(OLD_BCRYPT_PASSWORD, OLD_BCRYPT_HASH)
 
 
 # 2. JWT tokens

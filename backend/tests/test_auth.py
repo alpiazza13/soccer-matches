@@ -6,7 +6,12 @@ import pytest
 from app.models import User
 from app.schemas import Token
 from app.utils.security import ALGORITHM, SECRET_KEY, create_access_token
-from tests.test_security import OLD_BCRYPT_HASH, OLD_BCRYPT_PASSWORD
+from tests.test_security import (
+    LONG_OLD_BCRYPT_HASH,
+    LONG_OLD_PASSWORD,
+    OLD_BCRYPT_HASH,
+    OLD_BCRYPT_PASSWORD,
+)
 
 
 def test_login_success(client_with_db, session_test_user):
@@ -89,8 +94,8 @@ def test_token_for_deleted_user_gets_401(client_with_db, auth_headers):
     assert response.status_code == 401
 
 
-def _old_bcrypt_user(db_session, email: str) -> User:
-    user = User(email=email, hashed_password=OLD_BCRYPT_HASH, is_active=True)
+def _old_bcrypt_user(db_session, email: str, hashed_password: str = OLD_BCRYPT_HASH) -> User:
+    user = User(email=email, hashed_password=hashed_password, is_active=True)
     db_session.add(user)
     db_session.commit()
     return user
@@ -126,6 +131,21 @@ def test_login_with_long_password_against_bcrypt_hash_is_401_not_500(client_with
 
     response = client_with_db.post("/token", data={"username": user.email, "password": "a" * 100})
     assert response.status_code == 401
+
+
+def test_old_account_with_long_password_still_signs_in_and_upgrades(client_with_db, db_session):
+    user = _old_bcrypt_user(db_session, "bcrypt_long_ok@example.com", LONG_OLD_BCRYPT_HASH)
+
+    response = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD})
+    assert response.status_code == 200
+    db_session.refresh(user)
+    assert user.hashed_password.startswith("$argon2id$")
+
+    # Afterwards the whole password is what counts, not its first 72 bytes.
+    again = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD})
+    assert again.status_code == 200
+    cut = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD[:72]})
+    assert cut.status_code == 401
 
 
 def test_existing_short_password_account_can_still_sign_in(client_with_db, db_session):
