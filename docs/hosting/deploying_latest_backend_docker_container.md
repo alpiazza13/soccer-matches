@@ -43,4 +43,38 @@ If 403 forbidden error occurs, run below to reauthenticate, and then run push co
 	aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com
 	```
 
-4. Navigate to `soccer-match-tracker-api` lambda, go to **Code**, click **Deploy new image**, make sure `arm64` is selcted under **Architecture**, click **Browse images** and select latest, click **Save**. Do the same for `soccer-match-tracker-sync-worker`
+4. Navigate to `soccer-match-tracker-api` lambda, go to **Code**, click **Deploy new image**, make sure `arm64` is selcted under **Architecture**, click **Browse images** and select latest, click **Save**. Do the same for `soccer-match-tracker-sync-worker`, then go to step 5.
+
+    **Or, from the terminal (same result):** point both Lambdas at the image you just pushed, by its digest rather than the `latest` tag, so both run exactly that build. Run these in the same terminal as steps 0–3 (they use `AWS_ACCOUNT_ID`). First get the digest:
+
+    Bash
+
+    ```
+    DIGEST=$(aws ecr describe-images --region us-east-2 --repository-name soccer-match-tracker-backend --image-ids imageTag=latest --query 'imageDetails[0].imageDigest' --output text) && echo "$DIGEST"
+    ```
+
+    _It should print `sha256:` followed by 64 characters, the same digest step 3 ended with (`latest: digest: sha256:…`). If it doesn't, stop: the push didn't land. Then update both Lambdas:_
+
+    Bash
+
+    ```
+    for fn in soccer-match-tracker-api soccer-match-tracker-sync-worker; do
+      aws lambda update-function-code --region us-east-2 --function-name "$fn" --image-uri "${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend@${DIGEST}" --query LastUpdateStatus --output text \
+        && aws lambda wait function-updated --region us-east-2 --function-name "$fn" \
+        && echo "$fn updated" || { echo "$fn: update FAILED, stop and check"; break; }
+    done
+    ```
+
+    _Each Lambda prints `InProgress`, then `<function> updated` once it's done (usually under a minute). The architecture (arm64) and the sync worker's own command (`app.scripts.sync_db.sync_data`) are kept, as with the console. If an update fails, the loop stops there. AWS error messages from either block (digest or update) can include the account ID, so don't paste them anywhere public. Keep `${…}` braces as written: in zsh a bare `$VAR:latest` reads `:l` as a lowercase modifier._
+
+5. **Check both Lambdas run the new image** (read-only; it prints only the digest, not the account ID):
+
+    Bash
+
+    ```
+    for fn in soccer-match-tracker-api soccer-match-tracker-sync-worker; do
+      echo "$fn: $(aws lambda get-function --region us-east-2 --function-name "$fn" --query 'Code.ResolvedImageUri' --output text | sed 's/.*@//')"
+    done
+    ```
+
+    _Both lines should show the same `sha256:…` as step 3. Then open the live `/health` endpoint (API Gateway `soccer-match-tracker-gateway`, us-east-2), which should return `{"status":"healthy"}`, and sign in on matchesqueue.com to check the match list loads._
