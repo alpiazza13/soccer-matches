@@ -7,7 +7,7 @@ One command starts Postgres, the migrations, made-up data, the backend and the f
 ```
 docker compose up --build        # from the repo root; Ctrl+C stops it (add -d to run it in the background)
 ```
-Then open http://localhost:3000, create an account (any email: the database is local and made-up) and the match list shows about 30 made-up matches.
+Then open http://localhost:3000, create an account (any email and a password of at least 12 characters: the database is local and made-up) and the match list shows about 30 made-up matches.
 
 | Service | What it does |
 |---|---|
@@ -17,7 +17,7 @@ Then open http://localhost:3000, create an account (any email: the database is l
 | `backend` | `uvicorn --reload` on port 8000, with `backend/app` mounted: edits reload it. |
 | `frontend` | `next dev` on port 3000, with the source folders mounted: edits show up. |
 
-**What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, `SECRET_KEY=compose-dev-only`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. The ports are published on `127.0.0.1` only, so nothing else on your network can reach the database (password `postgres`) or the API. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
+**What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, a dev-only `SECRET_KEY`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. The ports are published on `127.0.0.1` only, so nothing else on your network can reach the database (password `postgres`) or the API. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
 
 **Refresh Data.** With no football token, pressing it records a `FAILED` sync (the red "Last sync failed" under the button) and calls nothing; the route itself still answers "synced successfully" (CODEBASE §3). `FOOTBALL_DATA_API_TOKEN` is taken from your shell if set there: then the button calls the real API (free tier, 10 requests a minute; CLAUDE.md rule 3).
 
@@ -31,7 +31,7 @@ docker compose down -v                  # ... and delete the database: the next 
 docker compose down -v --rmi local      # ... and this folder's images too (about 2 GB): before removing a worktree
 docker compose up --build               # after a change to backend/requirements.txt or frontend/package-lock.json
 ```
-A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`).
+A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`). `tests/test_compose.py` fails until it has one (or is listed there as not needed).
 
 **Tests against it.** Use the usual test command with the Compose Postgres; the tests create and use their own `test_<branch>` database there, never `matches`:
 ```
