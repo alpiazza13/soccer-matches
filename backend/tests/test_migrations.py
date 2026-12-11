@@ -15,6 +15,8 @@ from tests.isolated_process import ALEMBIC, REPO_ROOT, run_isolated
 
 BASELINE = "c1fd413d454f"
 UNIQUE_USER_MATCH = "aa4f28ec7f28"
+LOGIN_ATTEMPTS = "b7e3c9d2a4f1"
+HEAD = LOGIN_ATTEMPTS
 
 
 def alembic(db_url: str, *args: str) -> str:
@@ -104,8 +106,43 @@ def test_unique_user_match_migration_dedupes_upgrades_and_downgrades(migrations_
     assert "uq_user_matches_user_id_match_id" not in uniques
     assert "ix_matches_utc_date" not in indexes
 
+    alembic(migrations_db_url, "upgrade", UNIQUE_USER_MATCH)
+    assert alembic(migrations_db_url, "current").strip() == UNIQUE_USER_MATCH
+
+
+def login_attempts_schema(db_url: str) -> tuple[bool, set]:
+    """(whether login_attempts exists, its index names)."""
+    engine = create_engine(db_url)
+    try:
+        insp = inspect(engine)
+        if not insp.has_table("login_attempts"):
+            return False, set()
+        return True, {i["name"] for i in insp.get_indexes("login_attempts")}
+    finally:
+        engine.dispose()
+
+
+def test_login_attempts_migration_upgrades_and_downgrades(migrations_db_url):
+    alembic(migrations_db_url, "upgrade", UNIQUE_USER_MATCH)
+    assert login_attempts_schema(migrations_db_url) == (False, set())
+
+    alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
+    assert login_attempts_schema(migrations_db_url) == (True, {"ix_login_attempts_email_attempted_at"})
+
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO login_attempts (email, ip, attempted_at) VALUES "
+            "('a@example.com', '203.0.113.7', '2026-12-11 10:00:00+00:00'), "
+            "('a@example.com', NULL, '2026-12-11 10:01:00+00:00')"
+        ))
+    engine.dispose()
+
+    alembic(migrations_db_url, "downgrade", UNIQUE_USER_MATCH)
+    assert login_attempts_schema(migrations_db_url) == (False, set())
+
     alembic(migrations_db_url, "upgrade", "head")
-    assert alembic(migrations_db_url, "current").strip() == f"{UNIQUE_USER_MATCH} (head)"
+    assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"
 
 
 def test_models_match_migrations_at_head(migrations_db_url):
