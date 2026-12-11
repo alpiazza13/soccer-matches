@@ -44,14 +44,6 @@ def test_upsert_competition_fail(mock_db, sample_competition):
     assert "Database connection lost" in str(excinfo.value)
     assert mock_db.execute.call_count == 1
 
-'''
-def test_upsert_competition_statement_structure(mock_db, sample_competition):
-    upsert_competition(mock_db, sample_competition)
-    stmt = mock_db.execute.call_args[0][0]
-    assert stmt.is_insert
-    assert str(stmt).find("ON CONFLICT") != -1
-'''
-
 def test_upsert_competition_statement_structure(mock_db, sample_competition):
     upsert_competition(mock_db, sample_competition)
     stmt = mock_db.execute.call_args[0][0]
@@ -282,10 +274,9 @@ def test_perform_sync_updates_status_on_failure(monkeypatch, mock_db):
     final_call_args = mock_update.call_args_list[-1]
     assert "FAILED" in final_call_args[0] or final_call_args[1].get("status") == "FAILED"
 
+
 # Real upserts against the test database (SQLite or Postgres: both accept ON CONFLICT ... DO UPDATE).
 # The tests above only check the statement; these run it.
-
-
 def _upsert_all(db, match):
     """What perform_sync() does for one match."""
     upsert_competition(db, match.competition)
