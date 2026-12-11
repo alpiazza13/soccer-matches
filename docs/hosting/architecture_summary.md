@@ -35,7 +35,7 @@ Docker is an industry-standard containerization platform that encapsulates appli
     
     - **What it is:** AWS's identity, access control, and security service.
         
-    - **Application:** Secures local deployments via a dedicated IAM user with programmatic keys to avoid using the Root Account. Uses IAM roles to explicitly grant the API Lambda permission to invoke the Sync Worker Lambda.
+    - **Application:** Secures local deployments via a dedicated IAM user with programmatic keys to avoid using the Root Account. The GitHub Actions deploy uses an IAM role instead (`github-actions-deploy-backend`), which only this repo's `production` environment can assume through GitHub's OIDC provider, and which may only push to the backend ECR repository and update the two Lambdas. Uses IAM roles to explicitly grant the API Lambda permission to invoke the Sync Worker Lambda.
         
 - **ECR (Elastic Container Registry)**
     
@@ -137,6 +137,8 @@ The `sync-worker` is structurally decoupled so that it can be invoked independen
 ## 6. Deployment Workflow
 
 Because the backend relies on system-level binaries (like PostgreSQL database adapters), the deployment pipeline uses containerization to eliminate environment drift.
+
+The owner normally runs these steps through the `Deploy backend` GitHub Actions workflow ([github_actions_deploy.md](github_actions_deploy.md), [ADR-0006](../adr/0006-backend-deploy-through-ci-with-oidc.md)). It runs the backend tests, builds on an arm64 runner, tags the image with the commit SHA, updates both Lambdas to that tag, checks `/health`, and then moves `latest` to it. It signs in to AWS with a short-lived OIDC role instead of access keys. The steps below are the manual fallback ([deploying_latest_backend_docker_container.md](deploying_latest_backend_docker_container.md)).
 
 1. **Build:** Compile the backend application into a local Docker container image targeted specifically for ARM64 architecture.
     

@@ -1,21 +1,32 @@
 # Checks every pull request and every push to main (ADR-0003). No secrets: tests use throwaway
 # databases (a SQLite file, then the Postgres service below) and mock the football API; the frontend
 # build uses a placeholder API URL.
+# deploy-backend.yml also calls it (workflow_call) with backend_only, so the deploy runs the same
+# backend tests without a copy of this job (ADR-0006). Called that way, the checks are named
+# `test / backend`; pull requests and pushes keep `backend` and `frontend`, which the ruleset requires.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      backend_only:
+        description: Skip the frontend job (the backend deploy needs only the backend tests).
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # A new push to a PR cancels its older run. Runs on main get a group per commit, so none is ever
 # cancelled or left pending behind another: every merge commit gets its own result (the release gate
-# in /implement waits for that commit's run).
+# in /implement waits for that commit's run). The workflow name keeps a deploy's call to this file
+# (github.workflow is then the caller's, "Deploy backend") out of the group of the CI run on main for
+# the same commit, so it never waits behind it.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -72,6 +83,8 @@ jobs:
         run: python -m pytest -q
 
   frontend:
+    # inputs is empty on pull_request and push, so this runs there; only a backend_only call skips it.
+    if: ${{ !inputs.backend_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
