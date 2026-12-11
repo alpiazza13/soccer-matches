@@ -7,7 +7,8 @@
 # it and fails if the committed file differs. It imports the app with .env loading off, a throwaway
 # SQLite URL and a dummy signing key, so it starts no server and reaches no database or API.
 # Python: $PYTHON if set, else the repo's venv/, else python3 (CI sets up its own).
-set -euo pipefail
+# POSIX sh (npm runs it with sh, which is dash on CI's Ubuntu): no pipefail, no bashisms.
+set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -n "${PYTHON:-}" ]; then
