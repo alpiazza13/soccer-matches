@@ -134,23 +134,17 @@ jobs:
 
       # Before touching either Lambda: the tag exists (a rollback to a wrong SHA stops here), and it is
       # one image, not an index (Lambda rejects those; a Docker setup with the containerd image store
-      # can push one).
+      # can push one). No --accepted-media-types, as in the retag step below: ECR's documented types are
+      # single-image manifests only, so an index is expected to come back empty, like a missing tag
+      # (either way this step stops the run).
       - name: Check the image in ECR
         run: |
-          ACCEPTED_MEDIA_TYPES=(
-            application/vnd.docker.distribution.manifest.v2+json
-            application/vnd.oci.image.manifest.v1+json
-            application/vnd.docker.distribution.manifest.list.v2+json
-            application/vnd.oci.image.index.v1+json
-          )
-          # Accept index types too, so an index is reported as such rather than as a missing tag.
           media_type=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="$IMAGE_TAG" --accepted-media-types "${ACCEPTED_MEDIA_TYPES[@]}" \
-            --query 'images[0].imageManifestMediaType' --output text)
+            --image-ids imageTag="$IMAGE_TAG" --query 'images[0].imageManifestMediaType' --output text)
           echo "Manifest type: $media_type"
           case "$media_type" in
             application/vnd.docker.distribution.manifest.v2+json|application/vnd.oci.image.manifest.v1+json) ;;
-            None|'') echo "::error::No image tagged $IMAGE_TAG in ECR."; exit 1 ;;
+            None|'') echo "::error::No single image tagged $IMAGE_TAG in ECR (the tag is missing, or it is an index, which Lambda can't run)."; exit 1 ;;
             *) echo "::error::Lambda needs a single image manifest, not $media_type."; exit 1 ;;
           esac
 
