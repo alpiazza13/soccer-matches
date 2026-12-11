@@ -129,6 +129,9 @@ def test_is_set_tells_configured_from_default(env_file, clean_env):
     get_settings.cache_clear()
     clean_env.setenv("DATABASE_URL", "sqlite://")
     assert get_settings().is_set("database_url")  # from the environment
+    get_settings.cache_clear()
+    clean_env.setenv("DATABASE_URL", "")
+    assert not get_settings().is_set("database_url")  # empty, like a missing CI secret
 
 
 # --- CORS ---------------------------------------------------------------------
