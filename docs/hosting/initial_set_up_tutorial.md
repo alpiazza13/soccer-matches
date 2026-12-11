@@ -339,6 +339,8 @@ To ensure AWS Amplify correctly identifies your project as a **Next.js SSR** app
             paths:
               - node_modules/**/*
     ```
+
+    *Optional, recommended (not yet verified on this app):* CI builds with the Node version in `frontend/.nvmrc`. Amplify uses its build image's default Node unless the spec picks one, so its build could differ from CI's. To match, add `- nvm install && nvm use` before `- npm ci` under `preBuild` (Amplify's build image includes `nvm`, and `appRoot: frontend` makes it read `frontend/.nvmrc`). Check the next build log for the Node version it prints.
     
 4. In the **Environment variables** section, add your backend endpoint:
     
