@@ -65,7 +65,7 @@ If 403 forbidden error occurs, run below to reauthenticate, and then run push co
     done
     ```
 
-    _Each Lambda prints `InProgress`, then `<function> updated` once it's done (usually under a minute). The architecture (arm64) and the sync worker's own command (`app.scripts.sync_db.sync_data`) are kept, as with the console. If an update fails, the loop stops there; AWS error messages can include the account ID, so don't paste them anywhere public. Keep `${…}` braces as written: in zsh a bare `$VAR:latest` reads `:l` as a lowercase modifier._
+    _Each Lambda prints `InProgress`, then `<function> updated` once it's done (usually under a minute). The architecture (arm64) and the sync worker's own command (`app.scripts.sync_db.sync_data`) are kept, as with the console. If an update fails, the loop stops there. AWS error messages from either block (digest or update) can include the account ID, so don't paste them anywhere public. Keep `${…}` braces as written: in zsh a bare `$VAR:latest` reads `:l` as a lowercase modifier._
 
 5. **Check both Lambdas run the new image** (read-only; it prints only the digest, not the account ID):
 
