@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create a new user. The password is stored as a bcrypt hash.
+         * @description Create a new user. The password (at least 12 characters) is stored as an Argon2 hash.
          */
         post: operations["create_user_users_post"];
         delete?: never;
