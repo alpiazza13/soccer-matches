@@ -82,7 +82,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 - If you find the plan was wrong, or the docs contradict the code, stop and ask; don't silently pick one.
 
 ## Phase 4 — Verify and review
-1. Run the checks from CLAUDE.md: the secret scan `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (from the worktree root; it must print "no secrets"), backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, and `npm run lint` with no errors beyond the ones already on `main`.
+1. Run the checks from CLAUDE.md: the secret scan `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (from the worktree root; it must print "no secrets"), backend tests (with the two variables CLAUDE.md gives), `npx tsc --noEmit`, `npm test` and `npm run lint` with 0 errors (in `frontend/`).
 2. Run an **independent review** following `.claude/agents/reviewer.md`. In Claude Code, launch it as the `reviewer` subagent. In a tool that can't launch subagents, do the review as a separate pass that strictly follows that file's checklist and output format, and tell the owner it wasn't independent. In the reviewer's prompt, include: the request, the owner's decisions from Phase 2, your design choices that deserve scrutiny, and the assumptions you couldn't verify.
 3. Fix every finding you agree with, each as its own `fix:` commit (or a small group of related fixes). If you disagree with one, don't fix it; explain why in the PR and to the owner. Re-run the checks.
 4. **No unreviewed code leaves the session.** Before **every push** to the PR branch (the first one, then review fixes, walkthrough additions, owner requests):
@@ -110,7 +110,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 
 ## Phase 6 — Hand-off — **STOP**
 Tell the owner, concisely:
-1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Report CI status (`gh pr checks <n>`; the `backend` and `frontend` jobs of `.github/workflows/ci.yml`). If a check fails, read its log (`gh run view <run-id> --log-failed`), fix it (reviewed before the push like any other commit), and say so; never hand off a red PR without explaining why. If it's still running, say so and check again before the walkthrough. The lint step is non-blocking until #16: report a new lint error there even though the check is green.
+1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Report CI status (`gh pr checks <n>`; the `backend` and `frontend` jobs of `.github/workflows/ci.yml`). If a check fails, read its log (`gh run view <run-id> --log-failed`), fix it (reviewed before the push like any other commit), and say so; never hand off a red PR without explaining why. If it's still running, say so and check again before the walkthrough.
 2. Offer the **commit-by-commit walkthrough**, and say the verification steps come right after it. If they decline, go straight to "Verification".
 3. Remind them nothing is merged, that merging is theirs, and what the Release section says merging will do.
 

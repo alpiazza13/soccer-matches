@@ -43,7 +43,7 @@ flowchart LR
 - `CODEBASE.md` is this implementation reference.
 - `.gitignore` excludes Python environments (its Python `lib/` rule has an exception for `frontend/lib/`), Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
 - `.vscode/settings.json` adds `backend` to Python import paths and points the editor at `backend/venv/bin/python`.
-- `.github/workflows/ci.yml` checks every pull request and push to `main`: backend tests on Python 3.13, and the frontend's `npm ci`, a check that `frontend/types/api.ts` matches the backend's OpenAPI schema (it regenerates the file and fails on any difference), `tsc`, lint (non-blocking until the existing errors are fixed) and production build. It uses no secrets. Its `backend` and `frontend` jobs must pass before merging ([ADR-0003](adr/0003-ci-required-before-merge.md)), enforced by a repository ruleset on `main` that the owner sets up ([working_with_agents.md](working_with_agents.md#ci-and-merging)). `ci.yml` is also a reusable workflow (`workflow_call` with `backend_only`, which skips the `frontend` job), so the deploy runs the same backend tests without a copy; its concurrency group includes the workflow name, so that call never waits behind the CI run on `main` for the same commit. `.github/workflows/deploy-backend.yml` deploys the backend to both Lambdas ([ADR-0006](adr/0006-backend-deploy-through-ci-with-oidc.md), [github_actions_deploy.md](hosting/github_actions_deploy.md)): manual trigger only, from `main`, behind the `production` environment's approval. It runs `ci.yml`'s backend job, then on an arm64 runner signs in to AWS with an OIDC role, builds `backend/` and pushes it tagged with the commit SHA, checks in ECR that it's a single image (not an index, which Lambda rejects), updates both Lambdas to that tag, compares their digests, calls `/health`, and only then moves `latest` to that image (so `latest`, which the manual fallback deploys, is always the last good deploy). With `image_tag` set it rolls back to that existing tag without testing or building (and moves `latest` back). Account-specific values are the environment's variables, plus the role ARN as a secret (the account ID is masked in the public logs). `.github/workflows/weekly-query.yml` is the scheduled job that runs `backend/app/scripts/weekly_query.py` against production.
+- `.github/workflows/ci.yml` checks every pull request and push to `main`: backend tests on Python 3.13, and the frontend's `npm ci`, a check that `frontend/types/api.ts` matches the backend's OpenAPI schema (it regenerates the file and fails on any difference), `tsc`, lint (an error fails the job), the component tests (`npm test`) and production build. It uses no secrets. Its `backend` and `frontend` jobs must pass before merging ([ADR-0003](adr/0003-ci-required-before-merge.md)), enforced by a repository ruleset on `main` that the owner sets up ([working_with_agents.md](working_with_agents.md#ci-and-merging)). `ci.yml` is also a reusable workflow (`workflow_call` with `backend_only`, which skips the `frontend` job), so the deploy runs the same backend tests without a copy; its concurrency group includes the workflow name, so that call never waits behind the CI run on `main` for the same commit. `.github/workflows/deploy-backend.yml` deploys the backend to both Lambdas ([ADR-0006](adr/0006-backend-deploy-through-ci-with-oidc.md), [github_actions_deploy.md](hosting/github_actions_deploy.md)): manual trigger only, from `main`, behind the `production` environment's approval. It runs `ci.yml`'s backend job, then on an arm64 runner signs in to AWS with an OIDC role, builds `backend/` and pushes it tagged with the commit SHA, checks in ECR that it's a single image (not an index, which Lambda rejects), updates both Lambdas to that tag, compares their digests, calls `/health`, and only then moves `latest` to that image (so `latest`, which the manual fallback deploys, is always the last good deploy). With `image_tag` set it rolls back to that existing tag without testing or building (and moves `latest` back). Account-specific values are the environment's variables, plus the role ARN as a secret (the account ID is masked in the public logs). `.github/workflows/weekly-query.yml` is the scheduled job that runs `backend/app/scripts/weekly_query.py` against production.
 - `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents (`.claude/settings.json` is shared; `.claude/settings.local.json` is personal and gitignored); `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)) and sets `core.hooksPath`; `remove` warns, with the command to run, when the worktree's Docker Compose stack left containers, its volume or images behind (found by the `com.docker.compose.project` label; a stack whose containers were started from another folder is left alone; silent without Docker, and never changes the exit status).
 - `scripts/gen-api-types.sh` (`npm run gen:api` in `frontend/`) generates `frontend/types/api.ts` from the backend's OpenAPI schema: it imports `app.main` with `.env` loading off, a throwaway SQLite URL and a dummy `SECRET_KEY` (no server, no database), writes `app.openapi()` to a temporary file, and runs `openapi-typescript` on it with `--default-non-nullable false` (a field with a default is required only if the schema says so; §5). Python is `$PYTHON`, else the repo's `venv/`, else `python3`.
 - `.githooks/` (`pre-commit`, `commit-msg`, `pre-push`) runs `scripts/hooks/gitleaks.sh`, which scans staged changes, commit messages and commit ranges (changes, merge resolutions and messages) for secrets with gitleaks' default rules and prints only rule ID, file, line and fingerprint (`scripts/hooks/finding.tmpl`). Active once `core.hooksPath` is `.githooks` ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md), [working_with_agents.md](working_with_agents.md#secret-scanning)).
@@ -87,6 +87,7 @@ flowchart LR
 - `frontend/Dockerfile.dev` builds the Compose frontend image (`node:24-slim`, `npm ci` from the lockfile, so `node_modules` has Linux binaries; the source is mounted at run time). `frontend/Dockerfile.dev.dockerignore` sends only the package files to Docker.
 - `frontend/.nvmrc` pins the Node major version (24) that CI uses; `frontend/package.json` also declares `engines.node >=20.9`, Next.js 16's minimum.
 - `frontend/package.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`, `frontend/eslint.config.mjs`, and `frontend/postcss.config.mjs` configure the Next.js, TypeScript, ESLint, and Tailwind toolchain.
+- `frontend/vitest.config.mts` and `frontend/tests/` hold the component tests (§11). They aren't mounted into the Compose frontend container.
 
 ### Database migration
 
@@ -381,15 +382,17 @@ The types come from the backend: after a change to a route or a schema, `npm run
 
 ### User context
 
-`frontend/context/UserContext.tsx` stores:
+`frontend/context/UserContext.tsx` provides:
 
 - `token`: current JWT or `null`.
 - `hideScores`: persisted user preference.
-- `isLoadingSettings`: startup state while the saved token/profile is checked.
+- `isLoadingSettings`: `true` while the current token's profile is being loaded.
 
-On mount, the provider reads `soccer_access_token` from `localStorage`, validates it through `GET /users/me`, and loads `hide_scores`. Invalid or failed profile requests call `logout()`.
+The JWT lives in `localStorage` under `soccer_access_token`, and the provider reads it with `useSyncExternalStore`, as an external store. The server render has no `localStorage`, so it renders signed out; React hydrates with that and then re-renders with the saved token, so the server's HTML and the browser's first render always agree. `setToken()` and `logout()` write `localStorage` and notify the store. The browser's `storage` event does the same for changes made in another tab, so signing in or out in one tab reaches the others.
 
-`setToken()` stores the JWT under `soccer_access_token`. `logout()` clears both React state and local storage. `setHideScores()` updates the UI optimistically and sends `PUT /users/settings`. A network error or an HTTP error response reverts the value; a `401` (expired or invalid token) also calls `logout()`.
+Each time the token changes (a saved token on page load, a new sign-in, another tab), an effect validates it through `GET /users/me` and loads `hide_scores`. An error response or a failed request calls `logout()`; a response for a token that has since changed is ignored. The settings are kept with the token they were loaded for, and `hideScores` and `isLoadingSettings` are derived from that: while a new token's profile loads, `isLoadingSettings` is `true` (scores stay blurred) and the previous user's setting isn't used.
+
+`setHideScores()` updates the UI optimistically and sends `PUT /users/settings`. A network error or an HTTP error response reverts the value, unless the settings now belong to another token; a `401` (expired or invalid token) also signs out through `signOutIfCurrent(token)`, which signs out only if the token that made the request is still the current one (a late `401` for a previous user says nothing about the new one).
 
 ### Login and account creation
 
@@ -408,7 +411,7 @@ It displays backend `detail` errors, supports showing/hiding the password, and m
 - Sends `limit`, `offset`, and `hide_done` query parameters.
 - Deduplicates appended pages by `external_id`.
 - Refreshes sync status every 30 seconds while logged in.
-- Clears and reloads matches when the token or `hideDone` setting changes.
+- Clears and reloads matches when the token or `hideDone` setting changes (one effect: `fetchMatches` depends on both, so a change to either sends one `GET /matches`).
 - Allows loading more matches.
 - Optimistically updates completion status through `MatchCard`.
 - Deletes the account through `DELETE /users/me`.
@@ -418,9 +421,11 @@ The frontend additionally filters `matches` locally when `hideDone` is enabled, 
 
 ### Match card
 
-`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `logout()`.
+`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `signOutIfCurrent(token)` with the token that made the request.
 
-When `hideScores` is enabled, scores are blurred and individually clickable. Clicking reveals the score for that card. Turning the global setting back on hides all locally revealed scores. During initial settings loading, scores are also blurred unless locally revealed.
+The checkbox is labelled "Mark <home> vs <away> as done" for screen readers.
+
+When `hideScores` is enabled, scores are blurred and individually clickable. Clicking reveals the score for that card. Turning the global setting back on hides all locally revealed scores: the card compares `hideScores` with its previous value while rendering (React's pattern for adjusting state when a prop changes), not in an effect. During initial settings loading, scores are also blurred unless locally revealed.
 
 ### Refresh button
 
@@ -442,7 +447,7 @@ The current implementation has several important contract details and inconsiste
 
 ## 11. Tests
 
-Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a test database: a SQLite file by default, or a local Postgres when `TEST_DATABASE_URL` is set.
+Backend tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a test database: a SQLite file by default, or a local Postgres when `TEST_DATABASE_URL` is set.
 
 - `conftest.py` defines the test engine (SQLite, or Postgres through `postgres_test_db.py`), the `postgres_only` skip on SQLite, a report header naming the database, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers login (success, wrong password, unknown email), the token's subject being the user's id and working on `/users/me`, `401` for tokens with an email subject, no `sub`, no `exp`, an expired `exp` or a user that doesn't exist, an old bcrypt hash signing in and being replaced by Argon2 (and not again), a failed login leaving it alone, a wrong 100-character password against a bcrypt hash giving `401`, an old account whose 96-byte password was stored cut to 72 bytes still signing in and being rehashed whole (its first 72 bytes alone then fail), an existing 6-character password still signing in, and sign-up refusing 11 characters and accepting 12.
@@ -466,7 +471,18 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 The fixtures use a session-scoped database (all tables dropped and recreated at the start of each run) and function-scoped transactions. `db_session` follows SQLAlchemy's recipe for test suites (`join_transaction_mode="create_savepoint"`): `commit()` and `rollback()`, by the test or by the code under test (routes through `client_with_db`, `perform_sync()`), only end a SAVEPOINT inside the test's transaction, so they can't commit for real or end it early. On SQLite, two listeners on the test engine (`connect`: the driver's own transaction handling off; `begin`: emit `BEGIN`) are SQLAlchemy's documented fix for the pysqlite driver, without which `RELEASE SAVEPOINT` would commit for real. On Postgres, connections use the UTC time zone, as production does. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
-CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. The backend deploy workflow calls `ci.yml` with `backend_only` and runs the same job before deploying (shown there as `test / backend`). There are no frontend tests yet; the `frontend` job checks that `types/api.ts` is up to date (it sets up Python 3.13 and installs `backend/requirements.txt` to generate the schema), type-checks, lints and builds.
+CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. The backend deploy workflow calls `ci.yml` with `backend_only` and runs the same job before deploying (shown there as `test / backend`). The `frontend` job checks that `types/api.ts` is up to date (it sets up Python 3.13 and installs `backend/requirements.txt` to generate the schema), type-checks, lints (an ESLint error fails the job), runs the frontend tests and builds.
+
+### Frontend tests
+
+`frontend/tests/` holds component tests: Vitest in jsdom (`vitest.config.mts`), React Testing Library and `user-event`, with [MSW](https://mswjs.io) faking the backend at the `fetch` level. `npm test` runs them.
+
+- `setup.ts` starts the MSW server when it is imported, not in `beforeAll`: `lib/api.ts`'s openapi-fetch client keeps the `fetch` it finds when it loads, so MSW must patch `fetch` first. A request with no handler fails the test (`onUnhandledFrame: 'error'`). After each test it unmounts, resets the handlers and clears `localStorage`.
+- `server.ts` has the server (no default handlers: each test declares the responses it expects with `server.use()`), `API` (the made-up `NEXT_PUBLIC_API_URL` from `vitest.config.mts`), `makeMatch()` (a made-up `GET /matches` item) and `signIn()` (a saved token and a `GET /users/me` that accepts only it). `TokenProbe.tsx` shows the context's `token`, `hideScores` and `isLoadingSettings`.
+- `MatchCard.test.tsx` covers the optimistic tick (the box is ticked while the request is held, and posts `is_done=true` to `/matches/<external_id>/status`), the revert on a `500`, the revert and sign-out on a `401`, and a revealed score hidden again when "Hide Scores" is turned back on.
+- `UserLogin.test.tsx` covers sign-up (`POST /users`, then `POST /token` as a form, then `GET /users/me`, ending signed in), the user's "Hide Scores" setting loaded after sign-in, and a `422` `detail` shown with the user still signed out.
+- `UserContext.test.tsx` covers a saved token kept with `hide_scores` loaded, a `401` from `/users/me` signing out, no request without a saved token, another tab signing out, a second user's settings not mixed with the first's while they load, and a failed settings save for the previous token neither overwriting the next user's settings nor signing them out.
+- `page.test.tsx` covers "Hide Completed": one `GET /matches?hide_done=true`, the done match hidden, and a match ticked done while it's on disappearing at once.
 
 ## 12. Configuration and runtime requirements
 
@@ -508,6 +524,7 @@ Backend dependencies are listed in `backend/requirements.txt`; pytest uses `back
 - `npm run build` creates a production build.
 - `npm run start` serves the production build.
 - `npm run lint` runs ESLint.
+- `npm test` runs the frontend tests once (`vitest run`).
 - `npm run gen:api` regenerates `types/api.ts` (`scripts/gen-api-types.sh`).
 
 The backend can be run directly through the `if __name__ == "__main__"` block in `backend/app/main.py`, which launches Uvicorn on `127.0.0.1:8000`.

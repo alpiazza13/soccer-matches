@@ -1,12 +1,12 @@
 'use client';
 
 import { Match } from '../types/matches';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useUser } from '../context/UserContext';
 import { api, authHeader } from '../lib/api';
 
 export default function MatchCard({ match, onToggle }: { match: Match, onToggle: (id: number, isDone: boolean) => void }) {
-    const { token, logout, hideScores, isLoadingSettings } = useUser();
+    const { token, signOutIfCurrent, hideScores, isLoadingSettings } = useUser();
     const [done, setDone] = useState(match.is_done);
     const [showScoreLocally, setShowScoreLocally] = useState(false);
 
@@ -35,7 +35,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
       if (!response.ok) {
         revert();
         console.error(`Failed to update status: HTTP ${response.status}`);
-        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
+        if (response.status === 401) signOutIfCurrent(token); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
       revert(); // Network error
@@ -43,12 +43,14 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
     }
   };
 
-  useEffect(() => {
-    // If the global setting is toggled ON, re-hide any individually revealed scores
-    if (hideScores) {
-      setShowScoreLocally(false);
-    }
-  }, [hideScores]);
+  // If the global setting is toggled ON, re-hide any individually revealed scores. Done while
+  // rendering, by comparing with the previous value, not in an effect: React re-renders at once
+  // instead of painting the revealed score first (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevHideScores, setPrevHideScores] = useState(hideScores);
+  if (hideScores !== prevHideScores) {
+    setPrevHideScores(hideScores);
+    if (hideScores) setShowScoreLocally(false);
+  }
 
   return (
     <div className="flex items-center justify-between p-4 bg-white border rounded-xl shadow-sm">
@@ -85,6 +87,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
           type="checkbox" 
           checked={done} 
           onChange={toggleDone}
+          aria-label={`Mark ${match.home_team.short_name} vs ${match.away_team.short_name} as done`}
           className="w-5 h-5 rounded border-gray-300 text-blue-600 cursor-pointer"
         />
       </div>
