@@ -316,6 +316,8 @@ The match score is converted from the Pydantic object to a dictionary before bei
 
 A `PARTIAL` or `FAILED` run still counts as a run for freshness (`get_sync_freshness()` only looks at `last_run_at`), so the next sync waits the usual five minutes.
 
+A skipped match is retried by every later sync while it is inside the date window (from `LOOKBACK_DAYS` before the latest stored match), so with the hourly schedule for about a week after its date. If it succeeds in that time the status returns to `SUCCESS` on its own. If it keeps failing, it falls out of the window, is never fetched again, and the next clean sync records `SUCCESS`: the match is then missing for good, and only the logs of those runs name it. The frontend shows `PARTIAL` and `FAILED` under the refresh button (§9); email alerts are #37.
+
 `sync_data()` creates and closes its own session and translates event payloads into a source label:
 
 - no event → `local_script`
@@ -387,7 +389,7 @@ When `hideScores` is enabled, scores are blurred and individually clickable. Cli
 
 ### Refresh button
 
-`RefreshButton` disables itself while syncing or when `isFresh` is true. It calls `POST /api/matches/sync` with the current user's bearer JWT, displays the returned message, and invokes the parent callback after any successful response. It converts the last sync timestamp into relative text and refreshes that text every minute.
+`RefreshButton` disables itself while syncing or when `isFresh` is true. Under the "Last updated" text it shows a warning line when the last sync's `status` is `PARTIAL` (amber, "Last sync skipped some matches") or `FAILED` (red, "Last sync failed"), and nothing for any other status or when `status` is missing (a backend from before #7). It calls `POST /api/matches/sync` with the current user's bearer JWT, displays the returned message, and invokes the parent callback after any successful response. It converts the last sync timestamp into relative text and refreshes that text every minute.
 
 The component explicitly handles `429`, although the current backend sync route does not return `429` itself.
 

@@ -10,6 +10,7 @@ import { useUser } from '../context/UserContext';
 interface SyncStatus {
   last_run_at: string | null;
   is_fresh: boolean;
+  status?: string | null; // IN_PROGRESS, SUCCESS, PARTIAL or FAILED; absent from a backend older than #7
 }
 
 export default function Home() {
@@ -193,6 +194,7 @@ export default function Home() {
               onSyncComplete={handleSyncComplete} 
               isFresh={syncStatus?.is_fresh ?? false}
               lastSynced={syncStatus?.last_run_at ?? null}
+              lastStatus={syncStatus?.status ?? null}
               token={token}
             />
             
