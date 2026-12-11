@@ -1,87 +1,44 @@
 # Soccer Match Tracker - Backend
 
-FastAPI backend for the Soccer Match Tracker application.
+FastAPI backend for the Soccer Match Tracker application. How it works: [docs/CODEBASE.md](../docs/CODEBASE.md).
 
 ## Setup
 
-1. Create a virtual environment:
+From the repo root:
+
+1. Create the virtualenv (it lives at the repo root, `venv/`) and install dependencies:
 ```bash
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+venv/bin/pip install -r backend/requirements.txt
 ```
 
-2. Install dependencies:
+2. Create `backend/.env` from `backend/.env.example` and fill in the values (football-data.org token, local database URL, secret key):
 ```bash
-pip install -r requirements.txt
+cp backend/.env.example backend/.env
 ```
 
-3. Create a `.env` file from `.env.example`:
+## Running the server
+
+First check, without printing it, that `DATABASE_URL` in `backend/.env` doesn't point at Supabase (see [docs/backend/local_testing.md](../docs/backend/local_testing.md)). Then:
 ```bash
-cp .env.example .env
+cd backend && ../venv/bin/uvicorn app.main:app --reload
 ```
 
-4. Add your Football Data API token to `.env`:
-```
-FOOTBALL_DATA_API_TOKEN=your_actual_token_here
-```
+The API is at `http://localhost:8000`.
 
-## Running the Server
+## API endpoints
 
-```bash
-uvicorn app.main:app --reload
-```
-
-The API will be available at `http://localhost:8000`
-
-## API Endpoints
-
-- `GET /` - Root endpoint with API information
-- `GET /health` - Health check
-- `GET /api/test-fetch` - Test endpoint to fetch matches from Premier League (last 7 days)
-- `GET /api/matches` - Fetch matches with optional query parameters:
-  - `competition` - Competition name (e.g., 'premier league', 'serie a')
-  - `date_from` - Start date (YYYY-MM-DD)
-  - `date_to` - End date (YYYY-MM-DD)
-
-## Example Requests
-
-Test fetch:
-```bash
-curl http://localhost:8000/api/test-fetch
-```
-
-Get matches from Premier League:
-```bash
-curl "http://localhost:8000/api/matches?competition=premier%20league"
-```
-
-Get matches from all competitions:
-```bash
-curl http://localhost:8000/api/matches
-```
-
-## API Documentation
-
-Once the server is running, visit:
+The full, always-current list is generated from the code. With the server running:
 - Swagger UI: `http://localhost:8000/docs`
 - ReDoc: `http://localhost:8000/redoc`
 
+What each route does: [docs/CODEBASE.md §3](../docs/CODEBASE.md#3-backend-application).
+
 ## Testing
 
-Run all tests:
+From the repo root:
 ```bash
-pytest
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q
 ```
 
-Run with verbose output:
-```bash
-pytest -v
-```
-
-Run with coverage:
-```bash
-pytest --cov=app --cov-report=html
-```
-
-See `tests/README.md` for more testing information.
-
+The variables turn off `backend/.env` loading and use a throwaway database, so the tests never reach a real database or the football API. Don't run a bare `pytest`. More options: [docs/backend/local_testing.md](../docs/backend/local_testing.md) and [tests/README.md](tests/README.md).

@@ -134,12 +134,18 @@ In the top right corner of that specific repository page, click the button that 
 
 Go to your local terminal, make sure you are in your project **backend** root folder (`soccer-matches`) where your `Dockerfile` sits, and execute the 1st command from the browser but the other three as specified below because the below verions are specified to work properly. You must already have Docker installed for this - Docker Desktop for Mac.
 
+First, in the same terminal, look up your AWS account ID; the commands below use it (this only reads which account the AWS CLI is signed in to):
+
+```
+AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+```
+
 1. **Authenticate your local Docker app with your cloud AWS registry:**
     
     Bash
     
     ```
-    aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin [YOUR_ACCOUNT_ID].dkr.ecr.us-east-1.amazonaws.com
+    aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com
     ```
     
     _(When you press enter, it should output a clean message saying `Login Succeeded`)_
@@ -159,7 +165,7 @@ Go to your local terminal, make sure you are in your project **backend** root fo
     Bash
     
     ```
- docker tag soccer-matches-backend:latest 558147955096.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend:latest
+ docker tag soccer-matches-backend:latest ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend:latest
     ```
     
 4. **Upload (Push) the container from your laptop up into the AWS cloud registry:**
@@ -167,7 +173,7 @@ Go to your local terminal, make sure you are in your project **backend** root fo
     Bash
     
     ```
-    docker push 558147955096.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend:latest
+    docker push ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-2.amazonaws.com/soccer-match-tracker-backend:latest
     ```
     
 
@@ -250,7 +256,7 @@ We will utilize the _same_ pushed ECR image to instantiate **two separate Lambda
 		{
 			"Effect": "Allow",
 			"Action": "lambda:InvokeFunction",
-			"Resource": "arn:aws:lambda:us-east-2:558147955096:function:soccer-match-tracker-sync-worker"
+			"Resource": "arn:aws:lambda:us-east-2:<AWS_ACCOUNT_ID>:function:soccer-match-tracker-sync-worker"
 		}
 	]
 }

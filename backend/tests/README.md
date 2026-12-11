@@ -1,48 +1,22 @@
 # Tests
 
-This directory contains unit and integration tests for the Soccer Match Tracker backend.
+Unit and integration tests for the Soccer Match Tracker backend. They use a SQLite test database (through the `get_db` override in `conftest.py`) and mock the football-data.org API.
 
-## Running Tests
+## Running tests
 
-Run all tests:
+From the `backend` folder, always with these three variables at the start. They turn off `backend/.env` loading and use a throwaway database, so no test can reach a real database or use the real API token:
 ```bash
-pytest
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q
 ```
 
-Run with verbose output:
-```bash
-pytest -v
-```
+Add to the end of that command:
+- One file: `tests/test_football_api.py`
+- One test: `"tests/test_football_api.py::TestFootballAPIClient::test_get_matches_success"`
+- Verbose output: `-v`
+- Coverage: `--cov=app --cov-report=html`
 
-Run with coverage:
-```bash
-pytest --cov=app --cov-report=html
-```
+## Test structure
 
-Run specific test file:
-```bash
-pytest tests/test_football_api.py
-```
+What each file covers: [docs/CODEBASE.md §11](../../docs/CODEBASE.md#11-tests).
 
-Run specific test:
-```bash
-pytest tests/test_football_api.py::TestFootballAPIClient::test_get_matches_success
-```
-
-## Test Structure
-
-- `conftest.py` - Shared pytest fixtures
-- `test_football_api.py` - Unit tests for FootballAPIClient
-- `test_main.py` - Integration tests for FastAPI endpoints
-
-## Test Coverage
-
-The tests cover:
-- FootballAPIClient initialization and configuration
-- Match data fetching with various parameters
-- Rate limiting behavior
-- Error handling
-- Date/time formatting
-- API endpoint responses
-- Dependency injection
-
+New tests use the fixtures in `conftest.py`. A test that builds its own `TestClient(app)` without them would use whatever database is configured.

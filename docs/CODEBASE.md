@@ -97,7 +97,7 @@ Credentials, all methods, and all headers are enabled. There is also a catch-all
 
 | Method | Path | Authentication | Behavior |
 |---|---|---:|---|
-| `GET` | `/` | No | Returns API name, version, and a short endpoint listing. |
+| `GET` | `/` | No | Returns API name, version, and `"docs": "/docs"`, the generated OpenAPI page that lists every route. |
 | `GET` | `/health` | No | Returns `{ "status": "healthy" }`. |
 | `GET` | `/matches` | Yes | Returns paginated matches with the current user’s `is_done` state. |
 | `POST` | `/users` | No | Validates and creates a user, returning a public user profile. |

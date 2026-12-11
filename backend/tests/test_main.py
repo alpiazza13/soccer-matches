@@ -42,7 +42,14 @@ class TestRootEndpoint:
         data = response.json()
         assert data["message"] == "Soccer Match Tracker API"
         assert data["version"] == "1.0.0"
-        assert "endpoints" in data
+        assert data["docs"] == "/docs"
+        assert "endpoints" not in data
+
+    def test_docs_link_resolves(self, client: TestClient):
+        """The /docs page the root endpoint points to exists."""
+        docs_path = client.get("/").json()["docs"]
+        response = client.get(docs_path)
+        assert response.status_code == 200
 
 
 class TestHealthEndpoint:

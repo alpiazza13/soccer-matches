@@ -93,6 +93,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 
 ## Phase 5 — Pull request
 `git push -u origin <branch>` and `gh pr create` with a body containing:
+- **First line, when the request is a GitHub issue:** `Closes #<n>` for a feature, `Fixes #<n>` for a bug, so merging the PR closes the issue. One line per issue if the PR covers several. Leave it out when the request isn't an issue.
 - **What was built**, by area (backend, frontend, migration, docs).
 - **Deviations from the request**, and the owner's decisions.
 - **Review**: the verdict, what was fixed, and anything not fixed with the reason.
@@ -129,7 +130,7 @@ Give the owner **how to verify locally**, re-derived from the branch **as it is 
 Then **STOP** until the owner is satisfied; remind them merging is theirs.
 
 ## After merge (when the owner says it's merged)
-- Confirm with `gh pr view <n> --json state`. Then **offer** (and do it only with the owner's yes):
+- Confirm with `gh pr view <n> --json state`, and, if the PR closes an issue, that it closed (`gh issue view <issue> --json state`). Then **offer** (and do it only with the owner's yes):
   1. Leave the worktree first (in Claude Code, `ExitWorktree` with `keep`; elsewhere, go back to the main folder or close its window). `worktree.sh` refuses to run from inside a worktree.
   2. From the main folder: `git pull` on `main`, then `scripts/worktree.sh remove <branch>`. It removes the worktree and deletes the local branch if git sees it as merged; it never deletes commits that exist only locally.
   3. Delete the remote branch if it still exists (`git push origin --delete <branch>`), then `git fetch --prune`.
