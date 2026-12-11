@@ -13,9 +13,10 @@ export function authHeader(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-// The `detail` field of an error body (FastAPI's `{"detail": ...}`: a message string, or a list of
-// validation errors for a 422), or undefined when the body has none. Typed `unknown` because the
-// generated types only describe the 422 body, not the 400/401/404 ones the routes also return.
+// The `detail` field of an error body (`{"detail": "Email already registered"}`), or undefined when
+// the body has none. The backend sends a string for every error, a 422 included (its own handler in
+// main.py), but the generated types describe only the 422, and as FastAPI's default list of errors:
+// so this is `unknown`, and callers check for a string.
 export function errorDetail(error: unknown): unknown {
   return error && typeof error === 'object' && 'detail' in error ? error.detail : undefined;
 }
