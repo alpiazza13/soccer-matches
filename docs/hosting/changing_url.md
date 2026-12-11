@@ -51,19 +51,21 @@
 
 ### Step 5: Update FastAPI CORS Permissions
 
-1. Open your backend code repository locally and navigate to `app/main.py`.
+1. Open your backend code repository locally and navigate to `app/config.py`.
     
-2. Update your `origins` list to include your new production URLs:
+2. Update `DEFAULT_CORS_ORIGINS` to include your new production URLs:
     
     Python
     
     ```
-    origins = [
+    DEFAULT_CORS_ORIGINS = [
         "http://localhost:3000",
         "https://yourdomain.com",
         "https://www.yourdomain.com",
     ]
     ```
+    
+    (Alternatively, set a `CORS_ORIGINS` environment variable on the API Lambda to a JSON list of every origin, e.g. `["http://localhost:3000","https://yourdomain.com"]`. It replaces the defaults and takes effect without a new image, but then the code and the live list can drift apart.)
     
 3. Save, commit, and push the code adjustments to GitHub.
     

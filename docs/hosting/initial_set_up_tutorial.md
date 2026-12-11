@@ -353,12 +353,12 @@ To ensure AWS Amplify correctly identifies your project as a **Next.js SSR** app
 
 Once the deployment finishes and provides your public URL (e.g., `https://main.d123456abcdef.amplifyapp.com`), you must update your backend to allow traffic from that domain.
 
-1. In your local backend `app/main.py`, update the `origins` list:
+1. In your local backend `app/config.py`, update the `DEFAULT_CORS_ORIGINS` list (`main.py` reads it through the `cors_origins` setting):
     
     Python
     
     ```
-    origins = [
+    DEFAULT_CORS_ORIGINS = [
         "http://localhost:3000",
         "https://main.d123456abcdef.amplifyapp.com", # Your new production URL
     ]

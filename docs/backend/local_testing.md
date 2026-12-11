@@ -11,7 +11,7 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 - One test: `... -m pytest -q "tests/test_main.py::TestRootEndpoint::test_root_endpoint"`.
 - Verbose: replace `-q` with `-v`. Coverage: add `--cov=app`.
 
-Always keep the three variables at the start. Without them, a plain `pytest` loads `backend/.env`, and any test that skips the fixtures would use the database configured there.
+Always keep the three variables at the start. Without them, a plain `pytest` reads `backend/.env` (through `get_settings()` in `app/config.py`), and any test that skips the fixtures would use the database configured there.
 
 ## 2. Run the server
 The server uses `backend/.env` on purpose, but a `DATABASE_URL` already set in your shell (e.g. exported in `~/.zshrc`) overrides the file. First check both, without printing the value:
