@@ -10,6 +10,7 @@ query plan".
     ... -m app.scripts.explain_matches explain
 """
 import argparse
+import json
 import random
 from datetime import datetime, timedelta
 
@@ -23,6 +24,9 @@ from app.services.matches import matches_page_query
 from app.utils.local_postgres import check_local_postgres_url
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+# A score `MatchSchema` accepts, so the app can list the seeded matches too (docs/backend/local_testing.md).
+SCORE = json.dumps({"winner": "HOME_TEAM", "duration": "REGULAR",
+                    "fullTime": {"home": 1, "away": 0}, "halfTime": {"home": 1, "away": 0}})
 NAME_PREFIX = "explain_"
 
 
@@ -64,7 +68,7 @@ def seed(engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 
                           "FROM generate_series(1, :n) g"), {"n": n_users})
         conn.execute(text("INSERT INTO matches (external_id, utc_date, status, home_team_id, away_team_id, "
                           "competition_id, score, created_at) VALUES (:ext, :d, 'FINISHED', :h, :a, :c, "
-                          "'{\"fullTime\": {\"home\": 1, \"away\": 0}}', now())"), matches)
+                          "CAST(:score AS json), now())"), [{**m, "score": SCORE} for m in matches])
         if user_matches:
             conn.execute(text("INSERT INTO user_matches (user_id, match_id, is_done, last_updated) "
                               "VALUES (:u, :m, :done, now())"), user_matches)

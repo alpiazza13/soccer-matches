@@ -3,9 +3,12 @@ import hashlib
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.database import Base
+from app.schemas import MatchSchema
+from app.services.matches import matches_page_query
 from app.scripts import explain_matches
 from app.scripts.explain_matches import check_explain_url, explain, main, page_query_sql, seed
 from tests.conftest import test_engine
@@ -77,6 +80,13 @@ def test_seed_and_explain_on_postgres():
             assert report.startswith("-- matches: 300")
             assert "-- hide_done=false, user 1" in report and "-- hide_done=true, user 1" in report
             assert report.count("Execution Time") == 2
+
+            # The app can list the seeded data: every row serializes like GET /matches does it.
+            with Session(engine) as db:
+                rows = matches_page_query(db, user_id=1, hide_done=False, limit=100, offset=0).all()
+                assert len(rows) == 100
+                for match, _ in rows:
+                    MatchSchema.model_validate(match)
         finally:
             engine.dispose()
             admin.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
