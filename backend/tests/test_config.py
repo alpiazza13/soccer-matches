@@ -31,11 +31,13 @@ SETTING_VARS = [
 
 
 @pytest.fixture
-def clean_env(monkeypatch):
-    """No setting comes from the real environment, and the settings cache is
-    cleared before and after, so other tests see the normal settings again."""
+def clean_env(monkeypatch, tmp_path):
+    """No setting comes from the real environment or the real backend/.env (it
+    points at a file that doesn't exist), and the settings cache is cleared before
+    and after, so other tests see the normal settings again."""
     for name in SETTING_VARS + ["PYTHON_DOTENV_DISABLED"]:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "ENV_FILE", tmp_path / "missing.env")
     get_settings.cache_clear()
     yield monkeypatch
     get_settings.cache_clear()
@@ -93,7 +95,9 @@ def test_unknown_env_file_keys_are_ignored(env_file):
 
 
 def test_get_settings_is_cached(clean_env):
-    assert get_settings() is get_settings()
+    first = get_settings()
+    assert first.secret_key is None  # the real backend/.env was not read
+    assert get_settings() is first
 
 
 # --- values -------------------------------------------------------------------
