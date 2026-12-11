@@ -25,7 +25,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 - No logging of passwords, tokens or JWTs.
 
 ### 2. Security (blocking)
-- Every per-user route depends on `get_current_user` and scopes its queries to that user. No user's matches or settings are reachable by changing an ID.
+- Every per-user route (in `backend/app/api/routes/`) depends on `get_current_user`, through the `CurrentUser` alias from `backend/app/api/deps.py`, and scopes its queries to that user. No user's matches or settings are reachable by changing an ID.
 - Passwords are only ever hashed with the existing bcrypt helper. JWT handling (algorithm, expiry, signature checks) is unchanged unless the change is about it.
 - CORS origins are not widened (`backend/app/main.py`). `POST /api/matches/sync` keeps its authentication (`GET /api/matches/sync/status` is public on purpose).
 - The frontend doesn't render API or user text as raw HTML (no `dangerouslySetInnerHTML`).

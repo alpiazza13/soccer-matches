@@ -18,7 +18,8 @@ from app.utils.time_provider import TimeProvider, DatetimeProvider
 from app.utils.security import create_access_token, hash_password
 from app.schemas import CompetitionSchema, TeamSchema, MatchSchema, ScoreSchema, ScoreValues, UserCreate
 from fastapi.testclient import TestClient
-from app.main import app, get_db
+from app.main import app
+from app.database import get_db
 from app.config import Settings, get_settings
 from tests.postgres_test_db import prepare_postgres_test_database
 
