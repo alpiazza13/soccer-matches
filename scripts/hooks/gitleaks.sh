@@ -43,7 +43,7 @@ scan() {
     --report-format template --report-template "$template" --report-path "$reports/$name" || s=$?
   if [ "$s" -ne 0 ]; then
     status="$s"
-    if grep -q . "$reports/$name" 2>/dev/null; then found="$found $name"; else failed="$failed $name"; fi
+    if grep -q . "$reports/$name" 2>/dev/null; then found="$found $name"; else failed="$failed $name:$s"; fi
   fi
   return 0
 }
@@ -78,10 +78,10 @@ case "$mode" in
     # A stdin finding has only a line number in that file, which is deleted on exit; name the commit instead, so
     # nobody has to print the message to find it.
     if [ -s "$reports/messages" ]; then
-      while IFS= read -r finding; do
+      while IFS= read -r finding || [ -n "$finding" ]; do
         n="$(printf '%s\n' "$finding" | sed -n 's/.*  line \([0-9][0-9]*\)  .*/\1/p')"
         if [ -n "$n" ]; then
-          commit="$(awk -v n="$n" 'NR <= n && /^gitleaks-commit [0-9a-f]+$/ { c = $2 } END { print substr(c, 1, 8) }' "$reports/messages.txt")"
+          commit="$(awk -v n="$n" 'NR <= n && /^gitleaks-commit ([0-9a-f]{40}|[0-9a-f]{64})$/ { c = $2 } END { print substr(c, 1, 8) }' "$reports/messages.txt")"
           rule="$(printf '%s\n' "$finding" | awk '{ print $1 }')"
           echo "  $rule  message of commit $commit"
         else
@@ -100,8 +100,8 @@ esac
 if [ "$status" -eq 0 ]; then
   echo "gitleaks: no secrets in $where."
 else
-  for name in $failed; do
-    echo "gitleaks failed (exit $status) on the $name without reporting a finding; they weren't checked. Blocked." >&2
+  for f in $failed; do
+    echo "gitleaks failed (exit ${f#*:}) on the ${f%%:*} without reporting a finding; they weren't checked. Blocked." >&2
   done
 fi
 if [ -n "$found" ]; then
