@@ -62,7 +62,7 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
 
     setIsSyncing(true);
     try {
-      const { data, response } = await api.POST('/api/matches/sync', { headers: authHeader(token) });
+      const { data, error, response } = await api.POST('/api/matches/sync', { headers: authHeader(token) });
 
       if (response.ok && data) {
         // This will display "Database synced successfully"  OR "Data is already fresh..." from your backend logic
@@ -70,6 +70,10 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
         onSyncComplete();
       } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
+      } else if (response.ok || typeof error === 'string') {
+        // No JSON body (e.g. a gateway's HTML error page): res.json() used to throw here, which
+        // showed "Connection error". Other JSON errors stay silent, as before.
+        alert("Connection error");
       }
 
     } catch (error) {
