@@ -240,7 +240,6 @@ class TestSyncEndpoint:
         """Verify sync is skipped if the service says data is already fresh."""
         mock_perform = MagicMock()
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
-        monkeypatch.setattr("app.api.routes.sync.get_last_sync_status", lambda db, key: "SUCCESS")
         monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
         
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])

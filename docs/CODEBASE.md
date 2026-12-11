@@ -220,7 +220,7 @@ The current API exposes completion state but does not expose or edit `notes`.
 - `sync_key`: unique synchronization name.
 - `last_run_at`: required timestamp.
 - `status`: optional state: `IN_PROGRESS`, `SUCCESS`, `PARTIAL` (the sync finished but skipped some matches), or `FAILED`.
-- `last_error`: optional text: the failure for `FAILED`; for `PARTIAL`, `Skipped <n> of <total> matches: [<external ids>]. First error (<id>): <first line of that error>`, at most 2000 characters. Cleared on `SUCCESS`.
+- `last_error`: optional text: the failure for `FAILED`; for `PARTIAL`, `Skipped <n> of <total> matches: [<external ids>]. First error (<id>): <first line of that error>`, at most 2000 characters. Cleared when a new sync starts (`IN_PROGRESS`) and on `SUCCESS`.
 
 The synchronization service creates or updates the `matches_sync` record.
 
