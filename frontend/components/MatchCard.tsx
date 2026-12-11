@@ -3,6 +3,7 @@
 import { Match } from '../types/matches';
 import { useEffect, useState } from 'react';
 import { useUser } from '../context/UserContext';
+import { api, authHeader } from '../lib/api';
 
 export default function MatchCard({ match, onToggle }: { match: Match, onToggle: (id: number, isDone: boolean) => void }) {
     const { token, logout, hideScores, isLoadingSettings } = useUser();
@@ -25,19 +26,16 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
     };
 
     try {
-      // match.external_id is used here as per main.py logic
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/matches/${match.external_id}/status?is_done=${newStatus}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
+      // The route's match_id is the Football Data API's id (external_id), not the database id.
+      const { response } = await api.POST('/matches/{match_id}/status', {
+        params: { path: { match_id: match.external_id }, query: { is_done: newStatus } },
+        headers: authHeader(token),
       });
-      // An HTTP error resolves the fetch, so it must be checked here, not only in catch.
-      if (!res.ok) {
+      // An HTTP error resolves the request, so it must be checked here, not only in catch.
+      if (!response.ok) {
         revert();
-        console.error(`Failed to update status: HTTP ${res.status}`);
-        if (res.status === 401) logout(); // Expired or invalid token: back to the login screen
+        console.error(`Failed to update status: HTTP ${response.status}`);
+        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
       revert(); // Network error

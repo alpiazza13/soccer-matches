@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, TriangleAlert } from 'lucide-react';
+import { api, authHeader } from '../lib/api';
 
 interface RefreshButtonProps {
   onSyncComplete: () => void;
@@ -61,18 +62,13 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
 
     setIsSyncing(true);
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/matches/sync`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data, response } = await api.POST('/api/matches/sync', { headers: authHeader(token) });
 
-      const data = await res.json();
-
-      if (res.ok) {
+      if (response.ok && data) {
         // This will display "Database synced successfully"  OR "Data is already fresh..." from your backend logic
         alert(data.message); 
         onSyncComplete();
-      } else if (res.status === 429) {
+      } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
       }
 

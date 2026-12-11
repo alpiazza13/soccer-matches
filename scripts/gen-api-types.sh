@@ -28,5 +28,8 @@ trap 'rm -rf "$tmp"' EXIT
     > "$tmp/openapi.json"
 )
 
+# --default-non-nullable false: a field with a default is optional only if the schema says so. Request
+# fields with defaults (POST /token's `scope`) stay optional; response fields are already marked
+# required by the backend (RESPONSE_SCHEMA in backend/app/schemas.py).
 cd "$root/frontend"
-npx --no-install openapi-typescript "$tmp/openapi.json" --output types/api.ts
+npx --no-install openapi-typescript "$tmp/openapi.json" --output types/api.ts --default-non-nullable false
