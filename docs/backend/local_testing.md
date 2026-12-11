@@ -83,3 +83,16 @@ Alembic's current migration version:
 venv/bin/alembic current
 ```
 Expect a revision id. `DATABASE_URL is not set` means neither the shell nor `backend/.env` sets it. `Can't locate revision identified by '…'` means the database is stamped with a migration this repo no longer has (e.g. from before the history reset in commit 08b58cb); fixing that (`alembic stamp`) changes the database, so it's the owner's call.
+
+## 5. See the match list's query plan
+`app.scripts.explain_matches` fills a throwaway local Postgres database with made-up data and runs `EXPLAIN ANALYZE` on the first page of `GET /matches` (the route's own query, from `services/matches.py`), for `hide_done` false and true. It refuses any database not on `localhost`/`127.0.0.1` or not named `explain_*`, because `seed` empties the tables. With the test Postgres from §1 running, from the repo root:
+```
+docker exec test-postgres psql -U postgres -c "CREATE DATABASE explain_scratch"
+export PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/explain_scratch
+venv/bin/alembic upgrade head                      # or an older revision, to see the plan before a migration
+(cd backend && ../venv/bin/python -m app.scripts.explain_matches seed 200000)   # --users N, default 20
+(cd backend && ../venv/bin/python -m app.scripts.explain_matches explain)       # --user-id N, default 1
+docker exec test-postgres psql -U postgres -c "DROP DATABASE explain_scratch"
+unset PYTHON_DOTENV_DISABLED DATABASE_URL
+```
+What to look for: `Seq Scan on matches` plus `Sort` means every match is read and sorted; `Index Scan Backward using ix_matches_utc_date` under `Limit` means only the first page is read. Compare `Execution Time` at different sizes: the first grows with the table, the second doesn't. To compare before and after a migration, `alembic upgrade <previous revision>`, seed and explain, then `alembic upgrade head` and explain again (the data stays). Example output from #10 is in PR #40.
