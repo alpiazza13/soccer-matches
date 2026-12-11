@@ -63,22 +63,33 @@ The scripts fail closed: without gitleaks, with a range git can't read, when git
 gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
 
 ### Testing the hooks
-After changing `.githooks/` or `scripts/hooks/`, check them in a throwaway repo, never by staging a fake secret here (one slip commits it). Run from the folder whose hooks you're testing, e.g. a worktree; the keys are random, made up at run time, and appear nowhere in the repo:
+After changing `.githooks/` or `scripts/hooks/`, check them in a throwaway repo, never by staging a fake secret here (one slip commits it). Paste the block below into a terminal at the root of the folder whose hooks you're testing (e.g. a worktree). It runs as one bash script that stops unless it's inside its temp repo, and deletes that repo at the end. The key and token are random, made up at run time, and appear nowhere in the repo.
 ```bash
-W=$(git rev-parse --show-toplevel)
-T=$(mktemp -d) && cd "$T" && git init -q --bare remote.git && git init -q -b main repo && cd repo
-git config core.hooksPath .githooks && mkdir scripts && cp -R "$W/.githooks" . && cp -R "$W/scripts/hooks" scripts/
-git remote add origin ../remote.git && git add -A && git commit -qm init && git push -q origin main
+bash <<'EOF'
+W=$(git rev-parse --show-toplevel) || exit 1
+T=$(mktemp -d) || exit 1
+trap 'cd / && rm -rf "$T"' EXIT
+cd "$T" && git init -q --bare remote.git && git init -q -b main repo && cd repo || exit 1
+[ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] || { echo "not in the temp repo; stopping"; exit 1; }
+git config core.hooksPath .githooks && mkdir scripts && cp -R "$W/.githooks" . && cp -R "$W/scripts/hooks" scripts/ || exit 1
+git remote add origin ../remote.git && git add -A && git commit -qm init && git push -q origin main || exit 1
 KEY="AKIA$(LC_ALL=C tr -dc 'A-Z2-7' </dev/urandom | head -c 16)"
 TOKEN="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36)"
-echo "k = \"$KEY\"" > s.py && git add s.py && git commit -m "add s"        # 1. blocked: aws-access-token  s.py:1
-git reset -q s.py && echo a > a.txt && git add a.txt && git commit -m "chore: $TOKEN"   # 2. blocked: github-pat  line 1
-git add s.py && git commit -q --no-verify -m "chore: $TOKEN" && git push origin main   # 3. blocked at push: aws-access-token (changes) and github-pat (messages), both naming the commit
-git reset -q --hard origin/main && echo ok > ok.txt && git add ok.txt && git commit -qm ok && git push origin main   # 4. passes: no secrets
-sh scripts/hooks/gitleaks.sh range nosuch..HEAD                             # 5. blocked: git can't read the range
-cd / && rm -rf "$T"
+echo "== 1. key in staged changes"; echo "k = \"$KEY\"" > s.py && git add s.py && git commit -q -m "add s"
+echo "== 2. token in commit message"; git reset -q s.py && echo a > a.txt && git add a.txt && git commit -q -m "chore: $TOKEN"
+echo "== 3. both, committed with --no-verify, then pushed"; git add s.py && git commit -q --no-verify -m "chore: $TOKEN" && git push -q origin main
+echo "== 4. clean commit and push"; git reset -q --hard origin/main && echo ok > ok.txt && git add ok.txt && git commit -q -m ok && git push -q origin main
+echo "== 5. unreadable range"; sh scripts/hooks/gitleaks.sh range nosuch..HEAD
+EOF
 ```
-Wrong: a key or token appearing anywhere in the output, a blocked step that succeeds, or "no secrets" in steps 1–3. If you changed the output or a fail-closed check, also try what you changed (e.g. a `.gitleaks.toml`, or `PATH=/usr/bin:/bin git commit …` for a missing gitleaks).
+Expected, step by step:
+1. Blocked: `aws-access-token  s.py:1`.
+2. Blocked: `github-pat  line 1`.
+3. The commit goes in (the hooks are skipped), the push is blocked: `aws-access-token  s.py:1  commit <sha>` in the changes and `github-pat  message of commit <sha>` in the messages, with the same commit, then `failed to push`.
+4. Passes: "no secrets" from each of the three hooks.
+5. Blocked: git can't read the range.
+
+Wrong: the key or token appearing anywhere in the output, a blocked step that succeeds, "no secrets" in steps 1–3, or "not in the temp repo". If you changed the output or a fail-closed check, also try what you changed (e.g. a `.gitleaks.toml` in the temp repo, or `PATH=/usr/bin:/bin` before a commit for a missing gitleaks).
 
 ## Parallel sessions
 Several `/implement` sessions can run at once. Start each one in the main folder; it creates its own worktree in Phase 3. The main folder stays on `main`; `/ask` sessions can run there at the same time.
