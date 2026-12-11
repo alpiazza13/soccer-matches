@@ -84,3 +84,18 @@ def test_get_last_sync_time(db_session):
     # Check that it's within a few seconds of 'now'
     assert (now - last_time.replace(tzinfo=timezone.utc)).total_seconds() < 5
 
+
+
+@pytest.mark.postgres_only
+def test_last_run_at_round_trips_timezone_aware_on_postgres(db_session):
+    """Production's path: Postgres stores `last_run_at` as `timestamptz` and returns an aware
+    datetime (SQLite returns a naive one, the case the test above covers). The stored instant
+    must survive the round trip, and freshness must see it as recent."""
+    before = datetime.now(timezone.utc)
+    update_sync_metadata(db_session, "aware_test", "SUCCESS")
+    db_session.expire_all()  # read the value back from the database, not the identity map
+
+    stored = get_last_sync_time(db_session, "aware_test")
+    assert stored.tzinfo is not None
+    assert abs((stored - before).total_seconds()) < 5
+    assert get_sync_freshness(db_session, "aware_test", threshold_seconds=300) is True
