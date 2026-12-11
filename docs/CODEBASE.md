@@ -57,8 +57,12 @@ flowchart LR
 - `backend/app/schemas.py` defines Pydantic request and response models.
 - `backend/app/services/football_api.py` integrates with `api.football-data.org`.
 - `backend/app/services/sync_service.py` manages synchronization freshness metadata.
+- `backend/app/services/matches.py` builds the match list query (`matches_page_query`), shared by `GET /matches` and `explain_matches`.
+- `backend/app/services/user_matches.py` sets a user's completion state for a match (`set_match_done`, an upsert).
 - `backend/app/scripts/sync_db.py` contains match synchronization, upserts, and the Lambda/CLI wrapper.
+- `backend/app/scripts/explain_matches.py` seeds made-up data into a local `explain_*` Postgres database and runs `EXPLAIN ANALYZE` on the match list query (a local tool; how-to in `docs/backend/local_testing.md` §5).
 - `backend/app/utils/security.py` implements bcrypt password hashing and JWT authentication.
+- `backend/app/utils/local_postgres.py` defines `check_local_postgres_url()`, the one check that a URL can only reach a local Postgres (local host, no query string, `PGHOSTADDR`/`PGSERVICE` unset), used by the test suite and `explain_matches` before they empty tables.
 - `backend/app/utils/time_provider.py` supplies injectable time abstractions used by the API client and tests.
 - `backend/Dockerfile` builds an AWS Lambda-compatible Python 3.13 image.
 - `backend/requirements.txt` pins the Python runtime dependencies.
@@ -125,7 +129,7 @@ Credentials, all methods, and all headers are enabled. Starlette's `CORSMiddlewa
 
 Values outside those ranges return `422` (e.g. `Invalid limit: Input should be greater than or equal to 1`).
 
-The query outer-joins `matches` to `user_matches` for the authenticated user. This preserves matches with no user-specific row and converts a missing completion value to `false`. Results are sorted by `utc_date` descending, then offset and limited.
+The query (`matches_page_query()` in `services/matches.py`) outer-joins `matches` to `user_matches` for the authenticated user. This preserves matches with no user-specific row and converts a missing completion value to `false`. Results are sorted by `utc_date` descending, then offset and limited. On Postgres the plan reads `ix_matches_utc_date` backwards and stops after `limit` rows, looking each one up in `uq_user_matches_user_id_match_id`, instead of scanning and sorting every match (#10; before/after `EXPLAIN ANALYZE` in that PR). With `hide_done=true` it reads further down the index for each done match it skips. Because a user has at most one row per match, the join never repeats a match.
 
 When `hide_done=true`, rows whose user-specific `is_done` value is `true` are filtered out. The current implementation requires a JWT even though older test comments mention guest access.
 
@@ -137,7 +141,7 @@ When `hide_done=true`, rows whose user-specific `is_done` value is `true` are fi
 
 #### User-specific completion state
 
-`POST /matches/{match_id}/status?is_done=true|false` treats the path ID as the Football Data API’s `external_id`, not the database primary key. It finds or creates a `UserMatch` row for the current user and database match, then returns the external match ID and resulting state.
+`POST /matches/{match_id}/status?is_done=true|false` treats the path ID as the Football Data API’s `external_id`, not the database primary key (unknown ID: `404`). It then calls `set_match_done()` (`services/user_matches.py`), which writes the current user's row in one statement: `INSERT … ON CONFLICT (user_id, match_id) DO UPDATE SET is_done, last_updated … WHERE user_matches.is_done != excluded.is_done`. Two requests at once can't both insert, because the unique constraint turns the second into an update; re-sending the same status matches the `WHERE` and changes nothing. It builds the statement with `postgresql.insert` or `sqlite.insert`, chosen from the session's dialect, and raises `RuntimeError` on any other database. The route returns the external match ID and the requested state.
 
 The list endpoint uses the same user-specific row to populate `MatchSchema.is_done`; one user’s completion state therefore does not affect another user.
 
@@ -183,7 +187,7 @@ A competition has a one-to-many `matches` relationship.
 
 - `id`: integer primary key.
 - `external_id`: unique external match identifier.
-- `utc_date`: required match date/time.
+- `utc_date`: required match date/time. Indexed (`ix_matches_utc_date`), because `GET /matches` sorts by it.
 - `status`: API status such as `FINISHED`, `TIMED`, or `SCHEDULED`.
 - `home_team_id` and `away_team_id`: foreign keys to `teams.id`.
 - `competition_id`: foreign key to `competitions.id`.
@@ -211,7 +215,9 @@ This is the per-user join table:
 - `match_id`: required foreign key to `matches.id`.
 - `is_done`: completion flag, default `false`.
 - `notes`: nullable future-facing text field.
-- `last_updated`: set to the current UTC time on insert and on every UPDATE of the row. The toggle route loads the row before setting `is_done`, so re-sending the same status issues no UPDATE and leaves `last_updated` alone: it means "status last changed". Not returned by the API.
+- `last_updated`: set to the current UTC time on insert and on every ORM UPDATE of the row (`onupdate`). The toggle's upsert is Core SQL, which skips `onupdate`, so it sets `last_updated` itself, and only when `is_done` changes: re-sending the same status leaves it alone. It means "status last changed". Not returned by the API.
+
+The unique constraint `uq_user_matches_user_id_match_id` on `(user_id, match_id)` allows one row per user and match (#10). The toggle's `ON CONFLICT` relies on it, and Postgres uses its index for the match list's join. Migration `aa4f28ec7f28` added it and `ix_matches_utc_date`, after deleting duplicate rows (keeping the highest `id`; a downgrade drops both but can't restore those rows). Before it, concurrent toggles could create two rows for one match, and the match list then showed that match twice.
 
 The current API exposes completion state but does not expose or edit `notes`.
 
@@ -400,11 +406,10 @@ The current implementation has several important contract details and inconsiste
 1. **Match type is broader than backend output:** `frontend/types/matches.ts` describes fields such as `matchday`, `stage`, `last_updated`, `competition_id`, and nested competition data that `MatchSchema` does not return. The UI currently uses only `external_id`, `utc_date`, `status`, `score`, `home_team`, `away_team`, and `is_done`.
 2. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
 3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns the last synchronization time, the freshness indicator and `status` (not `last_error`); the frontend shows `PARTIAL` and `FAILED` as a warning under the refresh button.
-4. **PostgreSQL-specific upsert:** The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect. The tests run them on both (CI runs the suite on Postgres too). Teams and competitions are inserted with the API's id as their primary key, which doesn't advance Postgres's id sequences (#31).
+4. **PostgreSQL-specific upsert:** The completion toggle picks the Postgres or SQLite `insert` from the session's dialect (§3), so it runs the same on both. The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect. The tests run them on both (CI runs the suite on Postgres too). Teams and competitions are inserted with the API's id as their primary key, which doesn't advance Postgres's id sequences (#31).
 5. **Alembic URL behavior:** Online migrations use `get_settings().database_url`: the `DATABASE_URL` environment variable, else `backend/.env` (unless `PYTHON_DOTENV_DISABLED` is set). If neither sets it, `env.py` raises `DATABASE_URL is not set` instead of falling back to the local SQLite default. Offline migrations use the placeholder URL in `alembic.ini`.
 6. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
-7. **Potential duplicate user-match rows:** The model has no composite unique constraint on `(user_id, match_id)`. The endpoint normally reuses the first row, but concurrent requests could create duplicates.
-8. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
+7. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
 
 ## 11. Tests
 
@@ -412,15 +417,19 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 - `conftest.py` defines the test engine (SQLite, or Postgres through `postgres_test_db.py`), the `postgres_only` skip on SQLite, a report header naming the database, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
 - `test_auth.py` covers successful login and invalid credentials.
+- `isolated_process.py` (helpers, not tests) runs a fresh process with only the given variables and `.env` off (`run_isolated`), plus the paths to the backend, the repo root and `alembic`.
 - `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
-- `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
+- `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` through `app/utils/local_postgres.py` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
 - `test_postgres_test_db.py` covers that guard and naming, and (Postgres only) that preparing again reuses the existing database.
+- `test_explain_matches.py` covers `explain_matches`' guard (refuses non-Postgres, non-local hosts, a query string, a set `PGHOSTADDR`/`PGSERVICE`, and databases not named `explain_*`, without echoing the URL; `main` checks before connecting), that it explains the route's own query, and (Postgres only) a small seed and explain in a throwaway `explain_<hash>` database.
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
+- `test_migrations.py` runs Alembic for real in a separate process with only `DATABASE_URL`, on a SQLite file and, when the run uses Postgres, a fresh `test_migrations_<hash of the test database's name>` database on the same local server (force-dropped afterwards): migration `aa4f28ec7f28` deletes duplicate `user_matches` rows keeping the highest `id`, adds the constraint and index, downgrades and upgrades again; and `alembic check` finds no difference between `models.py` and the schema the migrations build.
 - `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses (including `PARTIAL` without the error text), and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
 - `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
 - `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata with mocks, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`. It also runs `perform_sync()` for real with a mocked API (on SQLite and Postgres): a match the database refuses (a nameless team, a missing date) or that fails in Python is skipped with its own teams and competition rolled back, the matches before and after it are stored, and the sync records `PARTIAL` with every skipped id; a clean run records `SUCCESS` with no error; and `skipped_summary()`'s text, fallback and length cap.
 - `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, last-run time and status metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
+- `test_user_matches.py` covers one row per (user, match): toggling repeatedly through the route, `set_match_done` creating then updating, other users' rows untouched, the database refusing a duplicate row (`IntegrityError`; on Postgres naming the constraint), and refusing an unsupported dialect.
 - `test_user_interactions.py` covers ORM relationships between users, matches, and user-match rows.
 - `test_user_logic.py` covers account creation, duplicate/short-password validation, completion toggling, missing matches/users, per-user isolation, profile access, deletion, cascade behavior, settings changes, and the currently non-enforced verification concept.
 

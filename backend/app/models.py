@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean, Text
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean, Text, UniqueConstraint
 from sqlalchemy.orm import relationship, mapped_column, Mapped
 from datetime import datetime, timezone
 from app.database import Base
@@ -27,7 +27,7 @@ class Match(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     external_id = Column(Integer, unique=True, index=True)
-    utc_date = Column(DateTime, nullable=False)
+    utc_date = Column(DateTime, nullable=False, index=True)  # ix_matches_utc_date: GET /matches sorts by it
     status = Column(String) # e.g., FINISHED, TIMED, SCHEDULED
     
     # Foreign Keys
@@ -69,8 +69,12 @@ class User(Base):
 class UserMatch(Base):
     """
     The 'Join' table that tracks if a specific user has finished a specific match.
+    At most one row per (user, match): the toggle route upserts on that constraint.
     """
     __tablename__ = "user_matches"
+    __table_args__ = (
+        UniqueConstraint("user_id", "match_id", name="uq_user_matches_user_id_match_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)

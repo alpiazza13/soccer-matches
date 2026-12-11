@@ -10,13 +10,14 @@ The session fixture in `conftest.py` drops every table, so:
 Error messages never include the URL: it may hold a password.
 """
 import hashlib
-import os
 import re
 import subprocess
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL
+
+from app.utils.local_postgres import check_local_postgres_url
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "postgres"}  # `postgres`: a CI or compose service name
 MAX_NAME_LENGTH = 63  # Postgres truncates longer identifiers
@@ -25,25 +26,10 @@ PREFIX = "test_"
 
 def check_local_url(url: str) -> URL:
     """Parse `url` and refuse anything but a Postgres on a local host."""
-    try:
-        parsed = make_url(url)
-    except Exception:
-        raise RuntimeError("TEST_DATABASE_URL is not a valid database URL.") from None
-    if parsed.get_backend_name() != "postgresql":
-        raise RuntimeError("TEST_DATABASE_URL must be a postgresql:// URL; unset it to use SQLite.")
-    if parsed.host not in LOCAL_HOSTS:
-        raise RuntimeError(
-            "TEST_DATABASE_URL must point at a local Postgres (host "
-            f"{', '.join(sorted(LOCAL_HOSTS))}): the tests drop every table. Refusing to start."
-        )
-    # libpq lets the query string (`?host=`, `?hostaddr=`, `?service=`) and the PGHOSTADDR /
-    # PGSERVICE variables override the host above, so none of them may be used.
-    if parsed.query:
-        raise RuntimeError("TEST_DATABASE_URL must not have a query string (?...): it can change the host.")
-    for var in ("PGHOSTADDR", "PGSERVICE"):
-        if os.environ.get(var):
-            raise RuntimeError(f"Unset {var}: it can send the tests' connection to another host.")
-    return parsed
+    return check_local_postgres_url(
+        url, setting="TEST_DATABASE_URL", allowed_hosts=LOCAL_HOSTS,
+        why="the tests drop every table", postgres_hint="; unset it to use SQLite",
+    )
 
 
 def test_database_name(branch: str, folder: str) -> str:
