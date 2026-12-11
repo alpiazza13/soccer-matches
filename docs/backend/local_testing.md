@@ -50,6 +50,24 @@ curl http://127.0.0.1:8001/    # in another terminal
 ```
 Routes that read the database fail here (the in-memory database has no tables), and it isn't meant for the frontend, which calls the backend at `NEXT_PUBLIC_API_URL` (port 8000 when developing locally).
 
+### Run the whole app on a throwaway Postgres, without your `.env`
+To click through the app (sign up, sync status, the refresh button) without touching the database in `backend/.env`, give the server the throwaway test Postgres from §1 instead. It starts with no matches. Ports 8000 and 3000 must be free (`lsof -nP -iTCP:8000 -sTCP:LISTEN`, same for 3000): another session may be running its servers.
+```
+docker exec test-postgres createdb -U postgres ui_check
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check venv/bin/alembic upgrade head   # from the repo root
+
+# Terminal 1: backend
+cd backend && PYTHON_DOTENV_DISABLED=1 ENV=local DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check SECRET_KEY=local-only ../venv/bin/uvicorn app.main:app --port 8000
+# Terminal 2: frontend (frontend/.env.local points it at port 8000)
+cd frontend && npm run dev
+```
+Open http://localhost:3000 and create an account (any email; this database is throwaway). Set data with `psql` on the container. For example, to see the sync warning under the refresh button (CODEBASE §9; the page re-checks the status every 30 seconds):
+```
+docker exec test-postgres psql -U postgres -d ui_check -c "INSERT INTO sync_metadata (sync_key, last_run_at, status, last_error) VALUES ('matches_sync', now(), 'PARTIAL', 'test');"
+docker exec test-postgres psql -U postgres -d ui_check -c "UPDATE sync_metadata SET status='FAILED'"    # red; 'SUCCESS' hides it
+```
+Don't press **Refresh Data** here: with `.env` off there is no football API token, so the sync just records `FAILED`; with `FOOTBALL_DATA_API_TOKEN` set in your shell it would call the real API (CLAUDE.md rule 3). `ENV=local` in the backend command matters too: `.env` off doesn't stop variables exported in your shell, and with `ENV=production` the sync button would invoke the production sync Lambda instead. When you're done, stop both servers (Ctrl+C) and `docker exec test-postgres dropdb -U postgres ui_check`.
+
 ### Check CORS
 With the server running (port 8000, or 8001 as above), send the preflight a browser sends before an authenticated request:
 ```

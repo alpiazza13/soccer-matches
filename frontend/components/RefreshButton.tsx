@@ -1,16 +1,25 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { RefreshCw, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, CheckCircle2, TriangleAlert } from 'lucide-react';
 
 interface RefreshButtonProps {
   onSyncComplete: () => void;
   isFresh: boolean;           
   lastSynced: string | null;
+  // How the last sync ended (GET /api/matches/sync/status). Missing on a backend older than #7.
+  lastStatus?: string | null;
   token: string;
 }
 
-export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, token }: RefreshButtonProps) {
+// Only problems get a line; SUCCESS, IN_PROGRESS and an unknown status show nothing.
+const STATUS_WARNINGS: Record<string, { text: string; className: string }> = {
+  PARTIAL: { text: 'Last sync skipped some matches', className: 'text-amber-600' },
+  FAILED: { text: 'Last sync failed', className: 'text-red-600' },
+};
+
+export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, lastStatus, token }: RefreshButtonProps) {
+  const warning = lastStatus ? STATUS_WARNINGS[lastStatus] : undefined;
   const [isSyncing, setIsSyncing] = useState(false);
   const [timeAgo, setTimeAgo] = useState<string>('');
 
@@ -101,6 +110,13 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, tok
         {lastSynced && (
           <span className="text-[10px] text-slate-400 font-medium px-1">
             Last updated: {timeAgo}
+          </span>
+        )}
+
+        {warning && (
+          <span role="status" className={`flex items-center gap-1 text-[10px] font-medium px-1 ${warning.className}`}>
+            <TriangleAlert size={10} aria-hidden="true" />
+            {warning.text}
           </span>
         )}
       </div>

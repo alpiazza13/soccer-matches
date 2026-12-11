@@ -1,7 +1,7 @@
 import pytest
 from datetime import datetime, timedelta, timezone
 from app.models import SyncMetadata
-from app.services.sync_service import get_sync_freshness, update_sync_metadata, get_last_sync_time
+from app.services.sync_service import get_sync_freshness, update_sync_metadata, get_last_sync_time, get_last_sync_status
 
 def test_get_sync_freshness_no_record(db_session):
     """Should return False if no sync record exists."""
@@ -83,6 +83,14 @@ def test_get_last_sync_time(db_session):
     assert last_time is not None
     # Check that it's within a few seconds of 'now'
     assert (now - last_time.replace(tzinfo=timezone.utc)).total_seconds() < 5
+
+
+def test_get_last_sync_status(db_session):
+    assert get_last_sync_status(db_session, "matches_sync") is None
+    update_sync_metadata(db_session, "matches_sync", "PARTIAL", error="Skipped 1 of 2 matches: [7]")
+    assert get_last_sync_status(db_session, "matches_sync") == "PARTIAL"
+    update_sync_metadata(db_session, "matches_sync", "SUCCESS")
+    assert get_last_sync_status(db_session, "matches_sync") == "SUCCESS"
 
 
 

@@ -9,7 +9,12 @@ from app.api.deps import CurrentUser, DbSession
 from app.config import Settings, get_settings
 from app.schemas import SyncStatusResponse, SyncTriggerResponse
 from app.scripts.sync_db import perform_sync
-from app.services.sync_service import get_last_sync_time, get_sync_freshness, update_sync_metadata
+from app.services.sync_service import (
+    get_last_sync_status,
+    get_last_sync_time,
+    get_sync_freshness,
+    update_sync_metadata,
+)
 
 router = APIRouter(tags=["sync"])
 
@@ -52,8 +57,10 @@ def trigger_sync(
 
 @router.get("/api/matches/sync/status", response_model=SyncStatusResponse)
 def get_sync_status(db: DbSession):
-    """Public: when the last sync ran, and whether the data is fresh."""
+    """Public: when the last sync ran, how it ended, and whether the data is fresh.
+    The error details (last_error) stay in the database: they aren't for the public."""
     return SyncStatusResponse(
         last_run_at=get_last_sync_time(db, "matches_sync"),
         is_fresh=get_sync_freshness(db, "matches_sync"),
+        status=get_last_sync_status(db, "matches_sync"),
     )
