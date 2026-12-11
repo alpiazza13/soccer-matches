@@ -6,9 +6,12 @@
 # environment's variables, plus one secret (the role ARN, so the account ID is masked in these public
 # logs). AWS credentials are short-lived, from GitHub's OIDC token; there are no stored keys.
 #
-# - No image_tag: test (the CI backend job), build backend/ for arm64, push tags <commit SHA> and
-#   latest, point both Lambdas at <commit SHA>, check /health.
-# - image_tag set (rollback): no test or build; point both Lambdas at that existing tag, check /health.
+# - No image_tag: test (the CI backend job), build backend/ for arm64, push it tagged <commit SHA>,
+#   point both Lambdas at it, check /health, then move `latest` to it.
+# - image_tag set (rollback): no test or build; point both Lambdas at that existing tag, check /health,
+#   then move `latest` to it.
+# `latest` moves only after /health passes, so it is always the last image that deployed cleanly (the
+# manual fallback deploys `latest`).
 # Migrations are not run here: the owner runs `alembic upgrade head` separately, before the deploy.
 name: Deploy backend
 
@@ -24,7 +27,8 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time; a second run waits for the first instead of cancelling it halfway.
+# One deploy at a time; a second run waits for the first instead of cancelling it halfway (a later
+# dispatch replaces a run that is still waiting).
 concurrency:
   group: deploy-backend
   cancel-in-progress: false
@@ -118,10 +122,22 @@ jobs:
         if: ${{ env.ROLLBACK_TAG == '' }}
         working-directory: backend
         run: |
-          docker build --platform linux/arm64 --provenance=false --sbom=false \
-            -t "$IMAGE_REPO:$IMAGE_TAG" -t "$IMAGE_REPO:latest" .
+          docker build --platform linux/arm64 --provenance=false --sbom=false -t "$IMAGE_REPO:$IMAGE_TAG" .
           docker push "$IMAGE_REPO:$IMAGE_TAG"
-          docker push "$IMAGE_REPO:latest"
+
+      # Before touching either Lambda: the tag exists (a rollback to a wrong SHA stops here), and it is
+      # one image, not an index (Lambda rejects those; a Docker setup with the containerd image store
+      # can push one).
+      - name: Check the image in ECR
+        run: |
+          media_type=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$IMAGE_TAG" --query 'images[0].imageManifestMediaType' --output text)
+          echo "Manifest type: $media_type"
+          case "$media_type" in
+            application/vnd.docker.distribution.manifest.v2+json|application/vnd.oci.image.manifest.v1+json) ;;
+            None|'') echo "::error::No image tagged $IMAGE_TAG in ECR."; exit 1 ;;
+            *) echo "::error::Lambda needs a single image manifest, not $media_type."; exit 1 ;;
+          esac
 
       # One after the other; stops at the first failure. For a rollback to a tag that doesn't exist,
       # the first update fails and nothing changes.
@@ -156,3 +172,22 @@ jobs:
             *'"healthy"'*) ;;
             *) echo "::error::/health did not report healthy."; exit 1 ;;
           esac
+
+      # Retag in ECR (no pull or push): `latest` = the image both Lambdas now run, also after a rollback.
+      - name: Point latest at the deployed image
+        run: |
+          # In a variable, as in AWS's retag example: the manifest must stay byte-identical (same digest).
+          manifest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" \
+            --query 'images[0].imageManifest' --output text)
+          media_type=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" \
+            --query 'images[0].imageManifestMediaType' --output text)
+          if out=$(aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag latest \
+              --image-manifest "$manifest" --image-manifest-media-type "$media_type" \
+              --query image.imageId.imageDigest --output text 2>&1); then
+            echo "latest -> $out"
+          else
+            case "$out" in
+              *ImageAlreadyExistsException*) echo "latest already points at $IMAGE_TAG" ;;
+              *) echo "$out"; exit 1 ;;
+            esac
+          fi

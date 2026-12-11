@@ -138,7 +138,7 @@ The `sync-worker` is structurally decoupled so that it can be invoked independen
 
 Because the backend relies on system-level binaries (like PostgreSQL database adapters), the deployment pipeline uses containerization to eliminate environment drift.
 
-The owner normally runs these steps through the `Deploy backend` GitHub Actions workflow ([github_actions_deploy.md](github_actions_deploy.md), [ADR-0006](../adr/0006-backend-deploy-through-ci-with-oidc.md)). It runs the backend tests, builds on an arm64 runner, tags the image with the commit SHA (and `latest`), updates both Lambdas to that tag, and checks `/health`. It signs in to AWS with a short-lived OIDC role instead of access keys. The steps below are the manual fallback ([deploying_latest_backend_docker_container.md](deploying_latest_backend_docker_container.md)).
+The owner normally runs these steps through the `Deploy backend` GitHub Actions workflow ([github_actions_deploy.md](github_actions_deploy.md), [ADR-0006](../adr/0006-backend-deploy-through-ci-with-oidc.md)). It runs the backend tests, builds on an arm64 runner, tags the image with the commit SHA, updates both Lambdas to that tag, checks `/health`, and then moves `latest` to it. It signs in to AWS with a short-lived OIDC role instead of access keys. The steps below are the manual fallback ([deploying_latest_backend_docker_container.md](deploying_latest_backend_docker_container.md)).
 
 1. **Build:** Compile the backend application into a local Docker container image targeted specifically for ARM64 architecture.
     

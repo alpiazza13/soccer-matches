@@ -10,12 +10,14 @@ A run, without `image_tag`:
 1. `test`: the backend job from `ci.yml` (the suite on SQLite, then on Postgres), on the commit being deployed.
 2. `deploy`: waits for your approval, then:
    - checks that the run is on `main` and the configuration is complete (names only);
-   - signs in to AWS, builds `backend/` for arm64 and pushes it as `<commit SHA>` and `latest`;
+   - signs in to AWS, builds `backend/` for arm64 and pushes it tagged `<commit SHA>`;
+   - checks in ECR that the tag exists and is a single image (Lambda rejects multi-image indexes), before touching either Lambda;
    - updates both Lambdas to `<commit SHA>`, one after the other, waiting until each update finishes;
    - checks both now run the same image digest;
-   - calls `/health` and expects `{"status":"healthy"}`.
+   - calls `/health` and expects `{"status":"healthy"}`;
+   - only then moves ECR's `latest` tag to that image. So `latest` is always the last image that deployed and passed `/health`, which is what the manual fallback deploys.
 
-The repo is public, so the run's logs are too. The workflow masks the AWS account ID (`***`) everywhere in them; the function names and the API URL do appear.
+The repo is public, so the run's logs are too. The workflow masks the AWS account ID (`***`) everywhere in them; the region, repository and function names and the API URL do appear (variables aren't masked). So never put an ARN or the account ID in a variable: only in the secret.
 
 ## One-time setup
 
@@ -102,7 +104,7 @@ Open the role → **Add permissions** → **Create inline policy** → **JSON**,
 }
 ```
 
-Policy name: `deploy-backend` → **Create policy**. `ecr:GetAuthorizationToken` can't be limited to one repository (AWS rule); everything else is: push to the one repository, and update and read the two functions. It can't change their configuration, environment variables or permissions, invoke them, or delete anything.
+Policy name: `deploy-backend` → **Create policy**. `ecr:GetAuthorizationToken` can't be limited to one repository (AWS rule); everything else is: push to and read the one repository (reading and `PutImage` also move the `latest` tag), and update and read the two functions. It can't change their configuration, environment variables or permissions, invoke them, or delete anything.
 
 Copy the role's **ARN** from its summary page (`arn:aws:iam::<ACCOUNT_ID>:role/github-actions-deploy-backend`) for step 3.
 
@@ -138,13 +140,13 @@ Every deploy leaves its image in ECR, tagged with its commit SHA. To go back to 
 1. Find the SHA of the last good deploy: the **Choose the image tag** step of that run, or `gh run list --workflow deploy-backend.yml --status success` (the commit column).
 2. **Run workflow** on `main` with **image_tag** = that full SHA. Approve as above.
 
-A rollback skips the tests and the build (the image was tested when it was built) and points both Lambdas at that tag, then checks digests and `/health`. If the tag doesn't exist, the first update fails and neither Lambda changes. ECR's `latest` keeps pointing at the newest build, not at the rolled-back image; the next normal deploy moves everything forward again. A migration isn't undone by a rollback: if the old code can't work with the new schema, that needs `alembic downgrade` first (yourself, as always).
+A rollback skips the tests and the build (the image was tested when it was built) and points both Lambdas at that tag, then checks digests and `/health`, and moves `latest` back to that image (so the manual fallback won't redeploy the bad one). If the tag doesn't exist, the run stops at **Check the image in ECR** and neither Lambda changes. The next normal deploy moves everything forward again. A migration isn't undone by a rollback: if the old code can't work with the new schema, that needs `alembic downgrade` first (yourself, as always).
 
 ## First run checklist
 
 - [ ] Steps 1–3 done; the two `gh api` checks list the five variables and the secret.
 - [ ] Run on `main` without `image_tag`; `test` passes and the run waits for approval.
-- [ ] After approval: **Check configuration** passes (otherwise it names what's missing), **configure-aws-credentials** gets credentials, **Build and push** pushes both tags, both Lambdas update, digests match, `/health` is healthy.
+- [ ] After approval: **Check configuration** passes (otherwise it names what's missing), **configure-aws-credentials** gets credentials, **Build and push** pushes the SHA tag, **Check the image in ECR** shows a `…manifest.v2+json` or `…image.manifest.v1+json` type, both Lambdas update, digests match, `/health` is healthy, **Point latest at the deployed image** prints a digest.
 - [ ] In the logs, the account ID shows as `***` (e.g. in the push lines).
 - [ ] matchesqueue.com: sign in, the match list loads, refresh works (the sync worker).
 - [ ] Optional: a rollback run with the SHA you just deployed (a no-op that exercises the rollback path).
@@ -155,6 +157,8 @@ A rollback skips the tests and the build (the image was tested when it was built
 - **`Could not load credentials` / no OIDC token**: the job lacks `id-token: write`; the workflow gives it to `deploy`, so check the file wasn't changed.
 - **`AccessDenied` on an `ecr:` or `lambda:` action**: the error names the action; compare the inline policy with step 2 (region, repository and function names). The log shows the account ID in such errors as `***`; the error itself, copied from AWS elsewhere, contains it, so don't paste it anywhere public.
 - **The update fails with a message about the repository policy / image access**: Lambda needs the ECR repository's policy to allow `lambda.amazonaws.com` to pull. The console set this up when the functions were created; if it was removed, deploy once with the manual doc (the console adds it back).
+- **`Lambda needs a single image manifest`**: the runner's Docker pushed an image index (newer Docker with the containerd image store). Nothing was deployed. Open an issue to adjust the build step (e.g. build with Docker's classic image store); meanwhile use the manual deploy.
+- **`ImageTagAlreadyExistsException` at Point latest**: the ECR repository has tag immutability on, so `latest` can't move. Both Lambdas are already deployed and healthy. Either turn immutability off for this repository (the manual doc relies on re-pushing `latest` too) or ignore `latest`.
 - **Waiting for review forever**: nobody approved. Runs wait up to 30 days, then fail.
 - **`Deploys run from main only`** or **branch not allowed**: start the run on `main`.
 - **`/health` fails after both updates**: the new image doesn't start (check the API Lambda's CloudWatch logs), or `API_BASE_URL` is wrong. Roll back to the previous SHA.
