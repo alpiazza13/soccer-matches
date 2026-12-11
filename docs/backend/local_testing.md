@@ -103,7 +103,7 @@ venv/bin/alembic current
 Expect a revision id. `DATABASE_URL is not set` means neither the shell nor `backend/.env` sets it. `Can't locate revision identified by '…'` means the database is stamped with a migration this repo no longer has (e.g. from before the history reset in commit 08b58cb); fixing that (`alembic stamp`) changes the database, so it's the owner's call.
 
 ## 5. See the match list's query plan
-`app.scripts.explain_matches` fills a throwaway local Postgres database with made-up data and runs `EXPLAIN ANALYZE` on the first page of `GET /matches` (the route's own query, from `services/matches.py`), for `hide_done` false and true. It refuses any database not on `localhost`/`127.0.0.1` or not named `explain_*`, because `seed` empties the tables. With the test Postgres from §1 running, from the repo root:
+`app.scripts.explain_matches` fills a throwaway local Postgres database with made-up data and runs `EXPLAIN ANALYZE` on the first page of `GET /matches` (the route's own query, from `services/matches.py`), for `hide_done` false and true. It refuses any database not on `localhost`/`127.0.0.1` or not named `explain_*` (and, like the tests, a URL query string or a set `PGHOSTADDR`/`PGSERVICE`), because `seed` empties the tables. With the test Postgres from §1 running, from the repo root:
 ```
 docker exec test-postgres psql -U postgres -c "CREATE DATABASE explain_scratch"
 export PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/explain_scratch

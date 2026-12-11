@@ -15,11 +15,12 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.services.matches import matches_page_query
+from app.utils.local_postgres import check_local_postgres_url
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 NAME_PREFIX = "explain_"
@@ -27,17 +28,8 @@ NAME_PREFIX = "explain_"
 
 def check_explain_url(url: str) -> URL:
     """Refuse anything but a local Postgres database named `explain_*`. Never echoes the URL."""
-    try:
-        parsed = make_url(url)
-    except Exception:
-        raise RuntimeError("DATABASE_URL is not a valid database URL.") from None
-    if parsed.get_backend_name() != "postgresql":
-        raise RuntimeError("explain_matches needs a postgresql:// DATABASE_URL.")
-    if parsed.host not in LOCAL_HOSTS:
-        raise RuntimeError("explain_matches only runs on a local Postgres (localhost or 127.0.0.1).")
-    if parsed.query:
-        # libpq lets ?host= / ?hostaddr= / ?service= override the host above.
-        raise RuntimeError("explain_matches refuses a DATABASE_URL with a query string.")
+    parsed = check_local_postgres_url(url, setting="DATABASE_URL", allowed_hosts=LOCAL_HOSTS,
+                                      why="explain_matches empties its tables")
     if not (parsed.database or "").startswith(NAME_PREFIX):
         raise RuntimeError(f"explain_matches only runs on a database named {NAME_PREFIX}*: seed empties its tables.")
     return parsed

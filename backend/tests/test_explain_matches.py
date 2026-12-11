@@ -15,8 +15,8 @@ from tests.conftest import test_engine
     "url, message",
     [
         ("not a url", "not a valid database URL"),
-        ("sqlite:///explain_x.db", "needs a postgresql://"),
-        ("postgresql://u:secret-pw@db.example.supabase.co:5432/explain_x", "only runs on a local Postgres"),
+        ("sqlite:///explain_x.db", "postgresql://"),
+        ("postgresql://u:secret-pw@db.example.supabase.co:5432/explain_x", "local Postgres"),
         ("postgresql://u:secret-pw@localhost:5433/explain_x?host=db.example.com", "query string"),
         ("postgresql://u:secret-pw@localhost:5433/postgres", "named explain_*"),
         ("postgresql://u:secret-pw@localhost:5433/test_main", "named explain_*"),
@@ -28,6 +28,14 @@ def test_check_explain_url_refuses(url, message):
     assert "secret-pw" not in str(excinfo.value)
 
 
+@pytest.mark.parametrize("var", ["PGHOSTADDR", "PGSERVICE"])
+def test_check_explain_url_refuses_host_override_variables(monkeypatch, var):
+    """libpq would connect to PGHOSTADDR / the PGSERVICE entry instead of `localhost`."""
+    monkeypatch.setenv(var, "203.0.113.1")
+    with pytest.raises(RuntimeError, match=var):
+        check_explain_url("postgresql://u:pw@localhost:5433/explain_scratch")
+
+
 @pytest.mark.parametrize("host", ["localhost", "127.0.0.1"])
 def test_check_explain_url_accepts_local_explain_database(host):
     assert check_explain_url(f"postgresql://u:pw@{host}:5433/explain_scratch").database == "explain_scratch"
@@ -36,7 +44,7 @@ def test_check_explain_url_accepts_local_explain_database(host):
 def test_main_refuses_before_connecting(monkeypatch):
     """The guard runs on the configured URL first, e.g. a `backend/.env` that points elsewhere."""
     monkeypatch.setattr(explain_matches, "get_settings", lambda: Settings(database_url="sqlite://"))
-    with pytest.raises(RuntimeError, match="needs a postgresql://"):
+    with pytest.raises(RuntimeError, match="postgresql://"):
         main(["explain"])
 
 
@@ -54,22 +62,21 @@ def test_page_query_sql_is_the_route_query(hide_done):
 def test_seed_and_explain_on_postgres():
     """A small seed and explain on this run's own `explain_<hash>` database on the local test server."""
     name = "explain_" + hashlib.sha256(test_engine.url.database.encode()).hexdigest()[:16]
-    admin = test_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
-    admin.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-    admin.execute(text(f'CREATE DATABASE "{name}"'))
-    engine = create_engine(check_explain_url(
-        test_engine.url.set(database=name).render_as_string(hide_password=False)
-    ))
-    try:
-        Base.metadata.create_all(engine)
-
-        assert seed(engine, 300, n_users=3) == {"matches": 300, "users": 3, "user_matches": 45}
-        report = explain(engine, user_id=1)
-
-        assert report.startswith("-- matches: 300")
-        assert "-- hide_done=false, user 1" in report and "-- hide_done=true, user 1" in report
-        assert report.count("Execution Time") == 2
-    finally:
-        engine.dispose()
+    with test_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as admin:
         admin.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        admin.close()
+        admin.execute(text(f'CREATE DATABASE "{name}"'))
+        engine = create_engine(check_explain_url(
+            test_engine.url.set(database=name).render_as_string(hide_password=False)
+        ))
+        try:
+            Base.metadata.create_all(engine)
+
+            assert seed(engine, 300, n_users=3) == {"matches": 300, "users": 3, "user_matches": 45}
+            report = explain(engine, user_id=1)
+
+            assert report.startswith("-- matches: 300")
+            assert "-- hide_done=false, user 1" in report and "-- hide_done=true, user 1" in report
+            assert report.count("Execution Time") == 2
+        finally:
+            engine.dispose()
+            admin.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
