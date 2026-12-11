@@ -38,7 +38,7 @@ The owner may run several `/implement` sessions at once, all started in the main
 
 ## Phase 1 — Prerequisites
 Work out what this task needs from the owner's machine or accounts **before** writing code, and check what you can:
-- Toolchain: `venv/bin/python --version`, the backend tests run, and `node -v`. Don't check or install the main folder's `frontend/node_modules`: each worktree installs its own (`scripts/worktree.sh new`).
+- Toolchain: `venv/bin/python --version` (3.13, as in CI and the Lambda image), the backend tests run, and `node -v` against `frontend/.nvmrc` (CI's Node; a different major version is worth mentioning, since CI may then disagree with a local run). Don't check or install the main folder's `frontend/node_modules`: each worktree installs its own (`scripts/worktree.sh new`).
 - Config: which keys in `backend/.env` and `frontend/.env.local` the task needs, checked **by name only** (e.g. `grep -c '^SECRET_KEY=' backend/.env`), plus value-free checks of what matters, such as whether `DATABASE_URL` points at Supabase (yes/no). Never print values.
 - Services: a local Postgres if the task needs one beyond the SQLite tests, and Docker if it touches the backend image.
 - For a bug: only what's needed to reproduce it.
@@ -109,7 +109,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 
 ## Phase 6 — Hand-off — **STOP**
 Tell the owner, concisely:
-1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Mention CI status (`gh pr checks`) if the repo has CI for PRs.
+1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Report CI status (`gh pr checks <n>`; the `backend` and `frontend` jobs of `.github/workflows/ci.yml`). If a check fails, read its log (`gh run view <run-id> --log-failed`), fix it (reviewed before the push like any other commit), and say so; never hand off a red PR without explaining why. If it's still running, say so and check again before the walkthrough. The lint step is non-blocking until #16: report a new lint error there even though the check is green.
 2. Offer the **commit-by-commit walkthrough**, and say the verification steps come right after it. If they decline, go straight to "Verification".
 3. Remind them nothing is merged, that merging is theirs, and what the Release section says merging will do.
 
@@ -134,5 +134,5 @@ Then **STOP** until the owner is satisfied; remind them merging is theirs.
   1. Leave the worktree first (in Claude Code, `ExitWorktree` with `keep`; elsewhere, go back to the main folder or close its window). `worktree.sh` refuses to run from inside a worktree.
   2. From the main folder: `git pull` on `main`, then `scripts/worktree.sh remove <branch>`. It removes the worktree and deletes the local branch if git sees it as merged; it never deletes commits that exist only locally.
   3. Delete the remote branch if it still exists (`git push origin --delete <branch>`), then `git fetch --prune`.
-- If the PR's Release section needs owner steps (backend deploy, migration), list them in order with the doc links, and offer to check the results afterwards with read-only checks (e.g. the live `/health` endpoint returns 200).
+- If the PR's Release section needs owner steps (backend deploy, migration), first wait for CI on `main` to pass for the merge commit (`gh run list --branch main --workflow CI --limit 1`; `gh run watch <run-id>` while it runs). If it fails, say so and don't suggest any release step until it's fixed. Then list the steps in order with the doc links, and offer to check the results afterwards with read-only checks (e.g. the live `/health` endpoint returns 200).
 - Suggest what's next (open issues, follow-ups from this PR), and whether a fresh session is better (usually yes, after a long one).
