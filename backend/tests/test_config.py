@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 
@@ -24,6 +25,8 @@ SETTING_VARS = [
     "LAMBDA_FUNCTION_NAME",
     "CORS_ORIGINS",
     "ACCESS_TOKEN_EXPIRE_MINUTES",
+    "LOGIN_MAX_FAILURES",
+    "LOGIN_WINDOW_MINUTES",
 ]
 
 
@@ -109,6 +112,29 @@ def test_defaults(clean_env):
     assert settings.lambda_function_name == "soccer-match-tracker-sync-worker"
     assert settings.cors_origins == DEFAULT_CORS_ORIGINS
     assert settings.access_token_expire_minutes == 60 * 24
+    assert settings.login_max_failures == 5
+    assert settings.login_window_minutes == 15
+
+
+def test_login_limits_from_environment(clean_env):
+    clean_env.setenv("LOGIN_MAX_FAILURES", "3")
+    clean_env.setenv("LOGIN_WINDOW_MINUTES", "60")
+    settings = Settings()
+    assert (settings.login_max_failures, settings.login_window_minutes) == (3, 60)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"login_max_failures": 0},
+        {"login_window_minutes": 0},
+        # Longer than the one day failed attempts are kept.
+        {"login_window_minutes": 60 * 24 + 1},
+    ],
+)
+def test_login_limits_out_of_range_are_refused(clean_env, fields):
+    with pytest.raises(ValidationError):
+        Settings(**fields)
 
 
 @pytest.mark.parametrize("env, expected", [("production", True), ("Production", True), ("local", False), ("development", False)])

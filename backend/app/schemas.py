@@ -92,6 +92,12 @@ class MessageResponse(BaseModel):
     message: str
 
 
+class ErrorDetail(BaseModel):
+    """FastAPI's body for an `HTTPException`, e.g. `{"detail": "Incorrect email or password"}`.
+    Only used to document error responses in OpenAPI."""
+    detail: str
+
+
 class SyncTriggerResponse(BaseModel):
     """Result of `POST /api/matches/sync`."""
     success: bool

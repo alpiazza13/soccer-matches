@@ -52,3 +52,8 @@ class UtcDatetimeProvider(DatetimeProvider):
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
 
+
+
+def get_utc_clock() -> DatetimeProvider:
+    """FastAPI dependency for routes that read the clock; tests override it with a fixed time."""
+    return UtcDatetimeProvider()

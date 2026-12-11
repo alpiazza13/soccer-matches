@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean, Text, UniqueConstraint
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean, Text, UniqueConstraint, Index
 from sqlalchemy.orm import relationship, mapped_column, Mapped
 from datetime import datetime, timezone
 from app.database import Base
@@ -95,3 +95,25 @@ class SyncMetadata(Base):
     last_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str | None] = mapped_column(String, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class LoginAttempt(Base):
+    """One sign-in attempt on POST /token, counted for brute-force protection (ADR-0008).
+
+    A row is written before the password is checked and deleted again when the
+    attempt succeeds or is refused with 429, so the rows that stay are failures.
+    All of an email's rows go on a successful sign-in; rows older than a day are
+    deleted whenever a new failure is recorded. Not linked to `users`: unknown
+    emails are counted too.
+    """
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        Index("ix_login_attempts_email_attempted_at", "email", "attempted_at"),
+        # For the clean-up delete of rows older than a day, which filters on time alone.
+        Index("ix_login_attempts_attempted_at", "attempted_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String, nullable=False)  # the username exactly as typed
+    ip: Mapped[str | None] = mapped_column(String, nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

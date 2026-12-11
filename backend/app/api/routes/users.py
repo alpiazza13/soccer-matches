@@ -1,14 +1,19 @@
 """Account routes: sign-up, login, profile, deletion and settings."""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession
+from app.config import Settings, get_settings
 from app.models import User as UserModel
-from app.schemas import MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
+from app.schemas import ErrorDetail, MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
+from app.services import login_attempts
 from app.utils.security import create_access_token, hash_password, verify_and_update_password
+from app.utils.time_provider import DatetimeProvider, get_utc_clock
 
 router = APIRouter(tags=["users"])
 
@@ -33,11 +38,61 @@ def create_user(user: UserCreate, db: DbSession):
     return new_user
 
 
-@router.post("/token", response_model=Token)
+# The longest valid email address. Longer usernames can't belong to an account
+# (sign-up validates emails), so they're refused without writing a row.
+MAX_EMAIL_LENGTH = 254
+
+
+def _invalid_credentials() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Incorrect email or password",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+@router.post(
+    "/token",
+    response_model=Token,
+    responses={
+        401: {"model": ErrorDetail, "description": "Incorrect email or password"},
+        429: {
+            "model": ErrorDetail,
+            "description": "Too many failed sign-in attempts for this email; see the Retry-After header",
+        },
+    },
+)
 def login_for_access_token(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    request: Request,
     db: DbSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+    clock: Annotated[DatetimeProvider, Depends(get_utc_clock)],
 ):
+    """Sign in with the OAuth2 form (`username` is the email). After
+    `login_max_failures` failures for one email within `login_window_minutes`,
+    answers 429 with `Retry-After` until the oldest of them ages out (ADR-0008)."""
+    if len(form_data.username) > MAX_EMAIL_LENGTH:
+        raise _invalid_credentials()
+
+    # Exactly as typed, like the account lookup below (ADR-0008).
+    email = form_data.username
+    now = clock.now()
+    limits = login_attempts.LoginLimits(
+        max_failures=settings.login_max_failures,
+        window=timedelta(minutes=settings.login_window_minutes),
+    )
+    ip = request.client.host if request.client else None
+    # Written before the password check, so concurrent guesses count against each other.
+    try:
+        login_attempts.start_attempt(db, email, ip, limits, now)
+    except login_attempts.LoginBlocked as blocked:
+        raise HTTPException(
+            status_code=429,
+            detail=login_attempts.blocked_message(blocked.retry_after),
+            headers={"Retry-After": str(blocked.retry_after)},
+        )
+
     # Find user by email (OAuth2 uses 'username' field for the login ID)
     user = db.query(UserModel).filter(UserModel.email == form_data.username).first()
 
@@ -47,18 +102,17 @@ def login_for_access_token(
             form_data.password, user.hashed_password, user_id=user.id
         )
     if not valid:
-        raise HTTPException(
-            status_code=401,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        # Unknown emails count too, so a 429 doesn't tell whether an account exists.
+        login_attempts.record_failure(db, now)
+        raise _invalid_credentials()
 
+    login_attempts.clear(db, email)
     # An old bcrypt hash (or Argon2 with older settings) is replaced now that we
     # have the plain password. No length check here: accounts from before the
     # 12-character minimum still sign in.
     if new_hash:
         user.hashed_password = new_hash
-        db.commit()
+    db.commit()
 
     access_token = create_access_token(user_id=user.id)
     return Token(access_token=access_token, token_type="bearer")
