@@ -1,7 +1,7 @@
 'use client';
 
 import { Match } from '../types/matches';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useUser } from '../context/UserContext';
 import { api, authHeader } from '../lib/api';
 
@@ -43,12 +43,14 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
     }
   };
 
-  useEffect(() => {
-    // If the global setting is toggled ON, re-hide any individually revealed scores
-    if (hideScores) {
-      setShowScoreLocally(false);
-    }
-  }, [hideScores]);
+  // If the global setting is toggled ON, re-hide any individually revealed scores. Done while
+  // rendering, by comparing with the previous value, not in an effect: React re-renders at once
+  // instead of painting the revealed score first (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevHideScores, setPrevHideScores] = useState(hideScores);
+  if (hideScores !== prevHideScores) {
+    setPrevHideScores(hideScores);
+    if (hideScores) setShowScoreLocally(false);
+  }
 
   return (
     <div className="flex items-center justify-between p-4 bg-white border rounded-xl shadow-sm">

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import MatchCard from '../components/MatchCard';
-import { UserProvider } from '../context/UserContext';
+import { UserProvider, useUser } from '../context/UserContext';
 import { API, makeMatch, server, signIn } from './server';
 import { TokenProbe } from './TokenProbe';
 
@@ -79,5 +79,33 @@ describe('MatchCard', () => {
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('none'));
     expect(onToggle.mock.calls).toEqual([[1001, true], [1001, false]]);
     expect(localStorage.getItem('soccer_access_token')).toBeNull();
+  });
+});
+
+describe('MatchCard with "Hide Scores"', () => {
+  function HideScoresSwitch() {
+    const { hideScores, setHideScores } = useUser();
+    return <button onClick={() => setHideScores(!hideScores)}>switch hide scores</button>;
+  }
+
+  it('re-hides a score revealed on the card when "Hide Scores" is turned back on', async () => {
+    signIn({ hide_scores: true });
+    server.use(http.put(`${API}/users/settings`, () => HttpResponse.json({ message: 'ok' })));
+    render(
+      <UserProvider>
+        <HideScoresSwitch />
+        <MatchCard match={makeMatch()} onToggle={vi.fn()} />
+      </UserProvider>,
+    );
+    const score = await screen.findByText('2 - 1');
+    await waitFor(() => expect(score).toHaveClass('blur-md'));
+
+    await userEvent.click(score); // reveal this card's score
+    expect(score).not.toHaveClass('blur-md');
+
+    await userEvent.click(screen.getByText('switch hide scores')); // off: every score shows
+    expect(score).not.toHaveClass('blur-md');
+    await userEvent.click(screen.getByText('switch hide scores')); // on again
+    await waitFor(() => expect(score).toHaveClass('blur-md'));
   });
 });

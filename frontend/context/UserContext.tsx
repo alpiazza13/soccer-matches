@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { api, authHeader } from '../lib/api';
 
 interface UserContextType {
@@ -19,6 +19,13 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [hideScores, setHideScoresState] = useState(false);
   const [isLoadingSettings, setIsLoadingSettings] = useState(true);
 
+  // Declared before the effect that calls it. useCallback keeps it the same function on every
+  // render, so listing it in the effect's dependencies still runs the effect once, on mount.
+  const logout = useCallback(() => {
+    setTokenState(null);
+    localStorage.removeItem('soccer_access_token');
+  }, []);
+
   useEffect(() => {
     const savedToken = localStorage.getItem('soccer_access_token');
     if (savedToken) {
@@ -33,7 +40,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     } else {
       setIsLoadingSettings(false);
     }
-  }, []);
+  }, [logout]);
 
   const setHideScores = async (value: boolean) => {
     if (!token) return;
@@ -59,11 +66,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const setToken = (newToken: string) => {
     setTokenState(newToken);
     localStorage.setItem('soccer_access_token', newToken); // Use consistent key
-  };
-
-  const logout = () => {
-    setTokenState(null);
-    localStorage.removeItem('soccer_access_token');
   };
 
   return (
