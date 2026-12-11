@@ -18,6 +18,7 @@ from app.utils.security import create_access_token, hash_password
 from app.schemas import CompetitionSchema, TeamSchema, MatchSchema, ScoreSchema, ScoreValues, UserCreate
 from fastapi.testclient import TestClient
 from app.main import app, get_db
+from app.config import Settings, get_settings
 
 
 class MockTimeProvider(TimeProvider):
@@ -298,3 +299,16 @@ def auth_headers():
         token = create_access_token(subject=email)
         return {"Authorization": f"Bearer {token}"}
     return _make
+
+
+@pytest.fixture
+def override_settings():
+    """Serve routes that take `Depends(get_settings)` a `Settings` built from the
+    given fields, e.g. `override_settings(env="production")`. Reads no `.env`."""
+    def _override(**fields):
+        settings = Settings(**fields)
+        app.dependency_overrides[get_settings] = lambda: settings
+        return settings
+
+    yield _override
+    app.dependency_overrides.pop(get_settings, None)

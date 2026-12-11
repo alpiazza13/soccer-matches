@@ -4,6 +4,7 @@ import sys
 # Ensure backend directory is on the path so app imports work
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
+from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Match, User, Team
 
@@ -12,8 +13,9 @@ def run_weekly_query():
     """Queries Supabase database and prints simple metrics."""
     print("Connecting to Supabase...")
     
-    # Verify environment
-    if not os.getenv("DATABASE_URL"):
+    # Refuse to fall back to the default local SQLite file: DATABASE_URL must be
+    # set, in the environment (the GitHub Actions job) or in backend/.env.
+    if not get_settings().is_set("database_url"):
         print("Error: DATABASE_URL environment variable is not set.")
         sys.exit(1)
 

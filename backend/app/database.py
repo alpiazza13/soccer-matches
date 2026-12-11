@@ -1,12 +1,10 @@
-import os
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
+from app.config import get_settings
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./soccer_tracker.db")
+DATABASE_URL = get_settings().database_url
 
 engine_args = {}
 if DATABASE_URL:

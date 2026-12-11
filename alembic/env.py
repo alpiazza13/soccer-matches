@@ -66,13 +66,17 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    import os
-    from dotenv import load_dotenv
-    from pathlib import Path
+    from app.config import get_settings
 
-    env_path = Path(__file__).parent.parent / "backend" / ".env"
-    load_dotenv(dotenv_path=env_path)
-    url = os.getenv("DATABASE_URL", "")
+    # Environment variable first, then backend/.env (unless PYTHON_DOTENV_DISABLED).
+    # Never fall back to the settings default (a local SQLite file): a forgotten
+    # DATABASE_URL must fail, not migrate the wrong database and look successful.
+    settings = get_settings()
+    if not settings.is_set("database_url"):
+        raise RuntimeError(
+            "DATABASE_URL is not set: export it or put it in backend/.env."
+        )
+    url = settings.database_url
 
     connectable = create_engine(url, poolclass=pool.NullPool)
     with connectable.connect() as connection:

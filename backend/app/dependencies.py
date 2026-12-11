@@ -1,13 +1,9 @@
 """
 Dependency injection functions for FastAPI endpoints.
 """
-import os
 from functools import lru_cache
-from dotenv import load_dotenv
 
 from app.services.football_api import FootballAPIClient
-
-load_dotenv()
 
 
 @lru_cache()
