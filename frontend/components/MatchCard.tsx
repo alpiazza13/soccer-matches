@@ -87,6 +87,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
           type="checkbox" 
           checked={done} 
           onChange={toggleDone}
+          aria-label={`Mark ${match.home_team.short_name} vs ${match.away_team.short_name} as done`}
           className="w-5 h-5 rounded border-gray-300 text-blue-600 cursor-pointer"
         />
       </div>

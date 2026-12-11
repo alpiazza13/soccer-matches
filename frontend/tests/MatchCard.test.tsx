@@ -33,7 +33,7 @@ describe('MatchCard', () => {
     const onToggle = renderCard();
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('test-token'));
 
-    const box = screen.getByRole('checkbox');
+    const box = screen.getByLabelText('Mark Northbridge vs Eastfield as done');
     await userEvent.click(box);
 
     expect(box).toBeChecked(); // optimistic: the request is still pending
@@ -56,7 +56,7 @@ describe('MatchCard', () => {
     const onToggle = renderCard();
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('test-token'));
 
-    const box = screen.getByRole('checkbox');
+    const box = screen.getByLabelText('Mark Northbridge vs Eastfield as done');
     await userEvent.click(box);
 
     await waitFor(() => expect(box).not.toBeChecked());
@@ -74,7 +74,7 @@ describe('MatchCard', () => {
     const onToggle = renderCard();
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('test-token'));
 
-    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByLabelText('Mark Northbridge vs Eastfield as done'));
 
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('none'));
     expect(onToggle.mock.calls).toEqual([[1001, true], [1001, false]]);
