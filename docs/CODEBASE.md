@@ -38,6 +38,7 @@ flowchart LR
 ### Root files
 
 - `package.json` defines the monorepo package metadata and identifies `frontend` as the AWS Amplify app root.
+- `docker-compose.yml` runs the app locally: `db` (`postgres:16` on host port 5434, a named volume, a healthcheck; `docker/postgres-init/01-create-test-db.sql` also creates a `test` database for `TEST_DATABASE_URL`), the one-off `migrate` (`alembic upgrade head`) and `seed` (`app.scripts.seed_dev`) services, `backend` (`backend/Dockerfile.dev`, `uvicorn --reload`, `backend/app` mounted) and `frontend` (`frontend/Dockerfile.dev`, `next dev`, the source folders mounted). Every setting is inline (`ENV=local`, `PYTHON_DOTENV_DISABLED=1`, a dev `SECRET_KEY`, the football token from the shell if set); `backend/.env` and `frontend/.env.local` are never mounted, and each `Dockerfile.dev.dockerignore` limits its build to the dependency files. It has no fixed project name, so each folder (worktree) gets its own stack and volume and a second running stack fails on the ports ([local_testing.md](backend/local_testing.md#run-the-whole-app-with-docker-compose), [working_with_agents.md](working_with_agents.md#parallel-sessions)).
 - `alembic.ini` points Alembic at `alembic/` and contains a placeholder SQLAlchemy URL for offline migration configuration.
 - `CODEBASE.md` is this implementation reference.
 - `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
@@ -61,10 +62,12 @@ flowchart LR
 - `backend/app/services/user_matches.py` sets a user's completion state for a match (`set_match_done`, an upsert).
 - `backend/app/scripts/sync_db.py` contains match synchronization, upserts, and the Lambda/CLI wrapper.
 - `backend/app/scripts/explain_matches.py` seeds made-up data into a local `explain_*` Postgres database and runs `EXPLAIN ANALYZE` on the match list query (a local tool; how-to in `docs/backend/local_testing.md` §5).
+- `backend/app/scripts/seed_dev.py` upserts 2 made-up competitions, 12 teams and 30 matches (dated from today, UTC: 26 finished before, 4 scheduled after; external ids from 990001/990101/99000001, far from football-data.org's) through the sync's own `upsert_*` functions, so re-runs update the same rows. It refuses any database but a Postgres on `localhost`, `127.0.0.1` or `db` (`check_local_postgres_url`). The Compose `seed` service runs it on every `up`.
 - `backend/app/utils/security.py` implements bcrypt password hashing and JWT authentication.
 - `backend/app/utils/local_postgres.py` defines `check_local_postgres_url()`, the one check that a URL can only reach a local Postgres (local host, no query string, `PGHOSTADDR`/`PGSERVICE` unset), used by the test suite and `explain_matches` before they empty tables.
-- `backend/app/utils/time_provider.py` supplies injectable time abstractions used by the API client and tests.
+- `backend/app/utils/time_provider.py` supplies injectable time abstractions used by the API client, `seed_dev` (`UtcDatetimeProvider`) and tests.
 - `backend/Dockerfile` builds an AWS Lambda-compatible Python 3.13 image.
+- `backend/Dockerfile.dev` builds the Compose backend image (`python:3.13-slim` plus `requirements.txt`; the code is mounted at run time). `backend/Dockerfile.dev.dockerignore` sends only `requirements.txt` to Docker.
 - `backend/requirements.txt` pins the Python runtime dependencies.
 - `backend/pytest.ini` configures pytest discovery and strict markers.
 
@@ -78,6 +81,7 @@ flowchart LR
 - `frontend/components/RefreshButton.tsx` starts synchronization and displays freshness information.
 - `frontend/types/matches.ts` contains frontend interfaces for matches, teams, competitions, and user-match records.
 - `frontend/app/globals.css` imports Tailwind CSS and establishes global colors and typography.
+- `frontend/Dockerfile.dev` builds the Compose frontend image (`node:24-slim`, `npm ci` from the lockfile, so `node_modules` has Linux binaries; the source is mounted at run time). `frontend/Dockerfile.dev.dockerignore` sends only the package files to Docker.
 - `frontend/.nvmrc` pins the Node major version (24) that CI uses; `frontend/package.json` also declares `engines.node >=20.9`, Next.js 16's minimum.
 - `frontend/package.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`, `frontend/eslint.config.mjs`, and `frontend/postcss.config.mjs` configure the Next.js, TypeScript, ESLint, and Tailwind toolchain.
 
@@ -422,6 +426,7 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` through `app/utils/local_postgres.py` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
 - `test_postgres_test_db.py` covers that guard and naming, and (Postgres only) that preparing again reuses the existing database.
 - `test_explain_matches.py` covers `explain_matches`' guard (refuses non-Postgres, non-local hosts, a query string, a set `PGHOSTADDR`/`PGSERVICE`, and databases not named `explain_*`, without echoing the URL; `main` checks before connecting), that it explains the route's own query, and (Postgres only) a small seed and explain in a throwaway `explain_<hash>` database.
+- `test_seed_dev.py` covers `seed_dev`'s guard (refuses non-Postgres, non-local hosts including `postgres`, a query string, a set `PGHOSTADDR`/`PGSERVICE`, without echoing the URL; accepts `localhost`, `127.0.0.1`, `db`; `main` checks before connecting), the seeded rows and their dates for a fixed clock, that a second run the same day changes nothing and the next day moves the dates without adding rows, and that `GET /matches` lists all 30 newest first.
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_migrations.py` runs Alembic for real in a separate process with only `DATABASE_URL`, on a SQLite file and, when the run uses Postgres, a fresh `test_migrations_<hash of the test database's name>` database on the same local server (force-dropped afterwards): migration `aa4f28ec7f28` deletes duplicate `user_matches` rows keeping the highest `id`, adds the constraint and index, downgrades and upgrades again; and `alembic check` finds no difference between `models.py` and the schema the migrations build.
@@ -482,7 +487,7 @@ The backend can be run directly through the `if __name__ == "__main__"` block in
 
 ## 13. Operational summary
 
-For a normal local workflow, the frontend runs on port 3000 and calls the backend base URL configured by `NEXT_PUBLIC_API_URL`. The backend imports `app` from `backend/app/main.py`, requires `SECRET_KEY`, connects using `DATABASE_URL` or the SQLite default, and uses `FOOTBALL_DATA_API_TOKEN` when a synchronization actually reaches the external API.
+The simplest local workflow is `docker compose up --build` (§2, `docker-compose.yml`): Postgres, migrations, made-up data, backend and frontend, with no `.env` file. Without Docker, the frontend runs on port 3000 and calls the backend base URL configured by `NEXT_PUBLIC_API_URL`. The backend imports `app` from `backend/app/main.py`, requires `SECRET_KEY`, connects using `DATABASE_URL` or the SQLite default, and uses `FOOTBALL_DATA_API_TOKEN` when a synchronization actually reaches the external API.
 
 For production, the backend image is built from `backend/Dockerfile` using the AWS Lambda Python 3.13 base image, normally by the `Deploy backend` workflow (§2), which the owner triggers and approves; the manual procedure in `docs/hosting/` is the fallback. The same image runs on both Lambdas (the API and the sync worker). Migrations are applied separately by the owner. Mangum exposes the FastAPI application through `handler`. With `ENV=production`, a manual sync request invokes the configured worker Lambda asynchronously; the worker can call `sync_data()` with an AWS event source and persist results using the shared database URL.
 
