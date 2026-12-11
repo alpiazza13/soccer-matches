@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useUser } from '../context/UserContext';
 
 export default function MatchCard({ match, onToggle }: { match: Match, onToggle: (id: number, isDone: boolean) => void }) {
-    const { token, hideScores, isLoadingSettings } = useUser();
+    const { token, logout, hideScores, isLoadingSettings } = useUser();
     const [done, setDone] = useState(match.is_done);
     const [showScoreLocally, setShowScoreLocally] = useState(false);
 
@@ -19,18 +19,28 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
     setDone(newStatus); // Optimistic update
     onToggle(match.external_id, newStatus); // Notify parent to update local state
 
+    const revert = () => {
+      setDone(!newStatus);
+      onToggle(match.external_id, !newStatus); // Revert in parent
+    };
+
     try {
       // match.external_id is used here as per main.py logic
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL}/matches/${match.external_id}/status?is_done=${newStatus}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/matches/${match.external_id}/status?is_done=${newStatus}`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
       });
+      // An HTTP error resolves the fetch, so it must be checked here, not only in catch.
+      if (!res.ok) {
+        revert();
+        console.error(`Failed to update status: HTTP ${res.status}`);
+        if (res.status === 401) logout(); // Expired or invalid token: back to the login screen
+      }
     } catch (error) {
-      setDone(!newStatus); // Revert on error
-      onToggle(match.external_id, !newStatus); // Revert in parent
+      revert(); // Network error
       console.error("Failed to update status", error);
     }
   };
