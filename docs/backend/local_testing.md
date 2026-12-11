@@ -21,7 +21,6 @@ grep -ciE '^\s*(export\s+)?DATABASE_URL=.*supabase' backend/.env
 ```
 The first should print `0` and the second `no`. If the shell has one, run `unset DATABASE_URL` in that terminal first.
 
-
 Then start it:
 ```
 cd backend && ../venv/bin/uvicorn app.main:app --reload
