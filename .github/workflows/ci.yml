@@ -1,5 +1,6 @@
-# Checks every pull request and every push to main (ADR-0003). No secrets: tests use a throwaway
-# SQLite database and mock the football API; the frontend build uses a placeholder API URL.
+# Checks every pull request and every push to main (ADR-0003). No secrets: tests use throwaway
+# databases (a SQLite file, then the Postgres service below) and mock the football API; the frontend
+# build uses a placeholder API URL.
 name: CI
 
 on:
@@ -18,9 +19,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # One job runs the tests on both databases, one step each: the ruleset requires a check named
+  # exactly `backend`, which a matrix would rename to `backend (sqlite)` / `backend (postgres)`.
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Production runs Postgres; a throwaway one for the second test step (issue #6).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -35,12 +51,24 @@ jobs:
         run: pip install -r backend/requirements.txt
 
       # The CLAUDE.md test command: no .env loading, a throwaway database, a dummy signing key.
-      - name: Tests
+      - name: Tests (SQLite)
         working-directory: backend
         env:
           PYTHON_DOTENV_DISABLED: '1'
           DATABASE_URL: 'sqlite://'
           SECRET_KEY: test-only
+        run: python -m pytest -q
+
+      # The same suite on the Postgres service, plus the `postgres_only` tests. conftest.py creates
+      # and uses a database of its own on that server (test_<branch or folder>), never `postgres`.
+      - name: Tests (Postgres)
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        env:
+          PYTHON_DOTENV_DISABLED: '1'
+          DATABASE_URL: 'sqlite://'
+          SECRET_KEY: test-only
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: python -m pytest -q
 
   frontend:
