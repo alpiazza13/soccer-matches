@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks the commit if gitleaks finds a secret in its message (docs/working_with_agents.md#secret-scanning).
+exec sh "$(git rev-parse --show-toplevel)/scripts/hooks/gitleaks.sh" message "$1"

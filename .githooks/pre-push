@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blocks the push if gitleaks finds a secret in a commit the remote doesn't have yet, e.g. one made with
+# --no-verify or before the hooks were on (docs/working_with_agents.md#secret-scanning).
+# Git passes the remote's name as $1 and one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+set -eu
+remote="$1"
+zero="0000000000000000000000000000000000000000"
+script="$(git rev-parse --show-toplevel)/scripts/hooks/gitleaks.sh"
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue   # deleting a remote branch: nothing to scan
+  # Every commit being pushed that no branch of this remote has yet.
+  sh "$script" range "$local_sha --not --remotes=$remote" </dev/null
+done

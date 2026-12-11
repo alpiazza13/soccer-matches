@@ -5,7 +5,9 @@ The rules for agents are in [CLAUDE.md](../CLAUDE.md). The workflow:
 - `/ask <question>`: read-only answers about the code, with `file:line` references. ([.claude/skills/ask/SKILL.md](../.claude/skills/ask/SKILL.md))
 - The reviewer checklist runs before every push ([.claude/agents/reviewer.md](../.claude/agents/reviewer.md)).
 
-Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions).
+- Git hooks scan every commit and push for secrets ([Secret scanning](#secret-scanning)).
+
+Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions), [ADR-0005](adr/0005-secret-scanning-with-gitleaks.md) (secret scanning).
 
 ## CI and merging
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
@@ -26,6 +28,69 @@ When you bypass in an emergency, say why in the PR.
 
 (The older "Add classic branch protection rule" works too and lets admins bypass by default, but rulesets are what GitHub now recommends and can be inspected with the command in step 6.)
 
+## Secret scanning
+The repo is public and agents commit often, so gitleaks (its default rules: AWS keys, GitHub tokens, private keys, generic API keys, …) checks every change before it can leave your machine ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md)).
+
+**Setup, once per machine:**
+```bash
+brew install gitleaks                     # then: gitleaks version  → 8.x
+git config core.hooksPath .githooks       # in the main folder; scripts/worktree.sh new also does this
+```
+The setting lives in the shared `.git/config`, so it covers the main folder and every worktree. Each one runs the hooks from its own checked-out branch, so a worktree on a branch made before the hooks existed has none until it merges `main`.
+
+**What runs** (all through `scripts/hooks/gitleaks.sh`):
+
+| When | Hook | Scans |
+|---|---|---|
+| `git commit` | `.githooks/pre-commit` | the staged changes |
+| `git commit` | `.githooks/commit-msg` | the commit message |
+| `git push` | `.githooks/pre-push` | every commit being pushed that the remote doesn't have yet: its changes (merge conflict resolutions included) and its message, so it catches `--no-verify` commits |
+| `/implement` and the reviewer, before every push | by hand | `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` |
+
+A finding blocks the commit or push and prints only the rule ID, file, line and fingerprint, never the value (agents' output is logged):
+```
+gitleaks: possible secret in the staged changes (values not shown):
+
+  aws-access-token  cfg.py:1  (fingerprint cfg.py:aws-access-token:1)
+```
+The scripts fail closed: without gitleaks, with a range git can't read, when gitleaks errors, or when a `.gitleaks.toml` or the `GITLEAKS_CONFIG` variables would replace the default rules, they block. To scan the whole history (every branch, changes and messages) yourself: `sh scripts/hooks/gitleaks.sh range --all` ("no secrets in commits --all" when clean; it was clean when the hooks were added). Use the script rather than plain `gitleaks git`, whose output shows the matched line.
+
+**When it blocks:**
+- A real secret: remove it and commit again. If it's already in a commit (pushed or not), rotate it (a new database password, `SECRET_KEY` or token) and ask before rewriting history; agents never do either.
+- A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR. In a commit message, reword it instead (a message finding names the commit, e.g. `github-pat  message of commit 7844e4aa`); if that commit already exists, rewording means rewriting history, so agents ask the owner.
+- Don't use `--no-verify`. If you do, the pre-push hook still scans those commits' changes and messages.
+
+gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
+
+### Testing the hooks
+After changing `.githooks/` or `scripts/hooks/`, check them in a throwaway repo, never by staging a fake secret here (one slip commits it). Paste the block below into a terminal at the root of the folder whose hooks you're testing (e.g. a worktree). It runs as one bash script that stops unless it's inside its temp repo, and deletes that repo at the end. The key and token are random, made up at run time, and appear nowhere in the repo.
+```bash
+bash <<'EOF'
+W=$(git rev-parse --show-toplevel) || exit 1
+T=$(mktemp -d) || exit 1
+trap 'cd / && rm -rf "$T"' EXIT
+cd "$T" && git init -q --bare remote.git && git init -q -b main repo && cd repo || exit 1
+[ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] || { echo "not in the temp repo; stopping"; exit 1; }
+git config core.hooksPath .githooks && mkdir scripts && cp -R "$W/.githooks" . && cp -R "$W/scripts/hooks" scripts/ || exit 1
+git remote add origin ../remote.git && git add -A && git commit -qm init && git push -q origin main || exit 1
+KEY="AKIA$(LC_ALL=C tr -dc 'A-Z2-7' </dev/urandom | head -c 16)"
+TOKEN="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36)"
+echo "== 1. key in staged changes"; echo "k = \"$KEY\"" > s.py && git add s.py && git commit -q -m "add s"
+echo "== 2. token in commit message"; git reset -q s.py && echo a > a.txt && git add a.txt && git commit -q -m "chore: $TOKEN"
+echo "== 3. both, committed with --no-verify, then pushed"; git add s.py && git commit -q --no-verify -m "chore: $TOKEN" && git push -q origin main
+echo "== 4. clean commit and push"; git reset -q --hard origin/main && echo ok > ok.txt && git add ok.txt && git commit -q -m ok && git push -q origin main
+echo "== 5. unreadable range"; sh scripts/hooks/gitleaks.sh range nosuch..HEAD
+EOF
+```
+Expected, step by step:
+1. Blocked: `aws-access-token  s.py:1`.
+2. Blocked: `github-pat  line 1`.
+3. The commit goes in (the hooks are skipped), the push is blocked: `aws-access-token  s.py:1  commit <sha>` in the changes and `github-pat  message of commit <sha>` in the messages, with the same commit, then `failed to push`.
+4. Passes: "no secrets" from each of the three hooks.
+5. Blocked: git can't read the range.
+
+Wrong: the key or token appearing anywhere in the output, a blocked step that succeeds, "no secrets" in steps 1–3, or "not in the temp repo". If you changed the output or a fail-closed check, also try what you changed (e.g. a `.gitleaks.toml` in the temp repo, or `PATH=/usr/bin:/bin` before a commit for a missing gitleaks).
+
 ## Parallel sessions
 Several `/implement` sessions can run at once. Start each one in the main folder; it creates its own worktree in Phase 3. The main folder stays on `main`; `/ask` sessions can run there at the same time.
 
@@ -44,6 +109,7 @@ What worktrees share and what each has its own:
 | Python `venv/` | ✓ (symlink) | |
 | `backend/.env`, `frontend/.env.local` | ✓ (symlinks) | |
 | `.claude/settings.local.json` (Claude Code's "always allow" choices, gitignored) | ✓ (symlink, if the main folder has one when the worktree is created) | otherwise its own, deleted with the worktree |
+| Git hooks setting (`core.hooksPath`, in `.git/config`) | ✓ | the hooks themselves come from each branch's `.githooks/` |
 | `frontend/node_modules` | | ✓ (`npm ci`) |
 | Test database | | ✓ (`backend/test_db.sqlite`, recreated each test run) |
 | Postgres test database (`TEST_DATABASE_URL`) | the server | ✓ (`test_<branch>` on it, created if missing, recreated each run) |

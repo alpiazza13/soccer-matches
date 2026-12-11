@@ -1,0 +1,3 @@
+{{- range . }}
+  {{ .RuleID }}{{ if .File }}  {{ .File }}:{{ .StartLine }}{{ else }}  line {{ .StartLine }}{{ end }}{{ if .Commit }}  commit {{ printf "%.8s" .Commit }}{{ end }}  (fingerprint {{ .Fingerprint }})
+{{- end }}

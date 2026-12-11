@@ -46,6 +46,11 @@ case "$cmd" in
       ln -s "$main_root/.claude/settings.local.json" "$path/.claude/settings.local.json"
       settings_local="shared (symlink)"
     fi
+    # Git hooks from the checked-out branch's .githooks/ (secret scanning, ADR-0005). The setting is in the shared
+    # .git/config, so it covers the main folder and every worktree; a relative path resolves in each one's own folder.
+    git config core.hooksPath .githooks
+    hooks="on (core.hooksPath .githooks)"
+    command -v gitleaks >/dev/null 2>&1 || hooks="$hooks, but gitleaks is not installed: commits will be blocked until you run brew install gitleaks"
     echo "Installing frontend packages (npm ci)…"
     (cd "$path/frontend" && npm ci --no-audit --no-fund --loglevel=error)
     echo
@@ -54,6 +59,7 @@ case "$cmd" in
     echo "Shared:         venv/ (symlink); backend/.env and frontend/.env.local if present (symlinks)"
     echo "Claude Code:    .claude/settings.local.json $settings_local"
     echo "Own:            frontend/node_modules"
+    echo "Git hooks:      $hooks"
     ;;
   remove)
     [ -n "$branch" ] || usage
