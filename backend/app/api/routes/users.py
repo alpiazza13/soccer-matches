@@ -8,14 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import CurrentUser, DbSession
 from app.models import User as UserModel
 from app.schemas import MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
-from app.utils.security import create_access_token, hash_password, verify_password
+from app.utils.security import create_access_token, hash_password, verify_and_update_password
 
 router = APIRouter(tags=["users"])
 
 
 @router.post("/users", response_model=UserResponse)
 def create_user(user: UserCreate, db: DbSession):
-    """Create a new user. The password is stored as a bcrypt hash."""
+    """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash."""
     existing = db.query(UserModel).filter(UserModel.email == user.email).first()
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -41,14 +41,26 @@ def login_for_access_token(
     # Find user by email (OAuth2 uses 'username' field for the login ID)
     user = db.query(UserModel).filter(UserModel.email == form_data.username).first()
 
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    valid, new_hash = (False, None)
+    if user:
+        valid, new_hash = verify_and_update_password(
+            form_data.password, user.hashed_password, user_id=user.id
+        )
+    if not valid:
         raise HTTPException(
             status_code=401,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    access_token = create_access_token(subject=user.email)
+    # An old bcrypt hash (or Argon2 with older settings) is replaced now that we
+    # have the plain password. No length check here: accounts from before the
+    # 12-character minimum still sign in.
+    if new_hash:
+        user.hashed_password = new_hash
+        db.commit()
+
+    access_token = create_access_token(user_id=user.id)
     return Token(access_token=access_token, token_type="bearer")
 
 

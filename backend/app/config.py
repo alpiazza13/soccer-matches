@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     lambda_function_name: str = "soccer-match-tracker-sync-worker"
     # From the environment, a JSON list: CORS_ORIGINS='["https://example.com"]'
     cors_origins: list[str] = DEFAULT_CORS_ORIGINS
-    access_token_expire_minutes: int = 60 * 24 * 7  # 1 week
+    access_token_expire_minutes: int = 60 * 24  # 24 hours
 
     @property
     def use_lambda_for_sync(self) -> bool:

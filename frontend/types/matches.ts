@@ -1,42 +1,11 @@
-export interface Competition {
-  id: number;
-  external_id: number;
-  name: string;
-  code: string;
-  type: string;
-  emblem: string | null;
-}
+// The API's shapes, taken from the generated types/api.ts (npm run gen:api). Don't write
+// fields here by hand: change the backend schema and regenerate.
+import type { components } from './api';
 
-export interface Team {
-  id: number;
-  external_id: number;
-  name: string;
-  short_name: string;
-  tla: string;
-  crest: string | null;
-}
+type Schemas = components['schemas'];
 
-export interface Match {
-  id: number;
-  external_id: number;
-  utc_date: string;
-  status: string;
-  matchday: number;
-  stage: string;
-  group: string | null;
-  last_updated: string;
-  score: any; // score is json column
-  home_team: Team;
-  away_team: Team;
-  competition_id: number;
-  is_done: boolean; 
-}
-
-export interface UserMatch {
-  id: number;
-  user_id: number;
-  match_id: number;
-  is_done: boolean;
-  notes: string | null;
-  match?: Match;
-}
+export type Match = Schemas['MatchSchema'];
+export type Team = Schemas['TeamSchema'];
+export type Competition = Schemas['CompetitionSchema'];
+export type Score = Schemas['ScoreSchema'];
+export type SyncStatus = Schemas['SyncStatusResponse'];

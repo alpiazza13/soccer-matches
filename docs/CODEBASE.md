@@ -41,10 +41,11 @@ flowchart LR
 - `docker-compose.yml` runs the app locally: `db` (`postgres:16` on host port 5434; every port is published on 127.0.0.1 only; a named volume, a healthcheck; `docker/postgres-init/01-create-test-db.sql` also creates a `test` database for `TEST_DATABASE_URL`), the one-off `migrate` (`alembic upgrade head`) and `seed` (`app.scripts.seed_dev`) services, `backend` (`backend/Dockerfile.dev`, `uvicorn --reload`, `backend/app` mounted) and `frontend` (`frontend/Dockerfile.dev`, `next dev`, the source folders mounted). Every setting is inline (`ENV=local`, `PYTHON_DOTENV_DISABLED=1`, a dev `SECRET_KEY`, the football token from the shell if set); `backend/.env` and `frontend/.env.local` are never mounted, and each `Dockerfile.dev.dockerignore` limits its build to the dependency files. It has no fixed project name, so each folder (worktree) gets its own stack and volume and a second running stack fails on the ports ([local_testing.md](backend/local_testing.md#run-the-whole-app-with-docker-compose), [working_with_agents.md](working_with_agents.md#parallel-sessions)).
 - `alembic.ini` points Alembic at `alembic/` and contains a placeholder SQLAlchemy URL for offline migration configuration.
 - `CODEBASE.md` is this implementation reference.
-- `.gitignore` excludes Python environments, Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
+- `.gitignore` excludes Python environments (its Python `lib/` rule has an exception for `frontend/lib/`), Node dependencies, build output, databases, environment files, caches, IDE artifacts, agent worktrees, and Claude Code's personal permission choices (`.claude/settings.local.json`).
 - `.vscode/settings.json` adds `backend` to Python import paths and points the editor at `backend/venv/bin/python`.
-- `.github/workflows/ci.yml` checks every pull request and push to `main`: backend tests on Python 3.13, and the frontend's `npm ci`, `tsc`, lint (non-blocking until the 4 existing errors are fixed) and production build. It uses no secrets. Its `backend` and `frontend` jobs must pass before merging ([ADR-0003](adr/0003-ci-required-before-merge.md)), enforced by a repository ruleset on `main` that the owner sets up ([working_with_agents.md](working_with_agents.md#ci-and-merging)). `ci.yml` is also a reusable workflow (`workflow_call` with `backend_only`, which skips the `frontend` job), so the deploy runs the same backend tests without a copy; its concurrency group includes the workflow name, so that call never waits behind the CI run on `main` for the same commit. `.github/workflows/deploy-backend.yml` deploys the backend to both Lambdas ([ADR-0006](adr/0006-backend-deploy-through-ci-with-oidc.md), [github_actions_deploy.md](hosting/github_actions_deploy.md)): manual trigger only, from `main`, behind the `production` environment's approval. It runs `ci.yml`'s backend job, then on an arm64 runner signs in to AWS with an OIDC role, builds `backend/` and pushes it tagged with the commit SHA, checks in ECR that it's a single image (not an index, which Lambda rejects), updates both Lambdas to that tag, compares their digests, calls `/health`, and only then moves `latest` to that image (so `latest`, which the manual fallback deploys, is always the last good deploy). With `image_tag` set it rolls back to that existing tag without testing or building (and moves `latest` back). Account-specific values are the environment's variables, plus the role ARN as a secret (the account ID is masked in the public logs). `.github/workflows/weekly-query.yml` is the scheduled job that runs `backend/app/scripts/weekly_query.py` against production.
+- `.github/workflows/ci.yml` checks every pull request and push to `main`: backend tests on Python 3.13, and the frontend's `npm ci`, a check that `frontend/types/api.ts` matches the backend's OpenAPI schema (it regenerates the file and fails on any difference), `tsc`, lint (non-blocking until the existing errors are fixed) and production build. It uses no secrets. Its `backend` and `frontend` jobs must pass before merging ([ADR-0003](adr/0003-ci-required-before-merge.md)), enforced by a repository ruleset on `main` that the owner sets up ([working_with_agents.md](working_with_agents.md#ci-and-merging)). `ci.yml` is also a reusable workflow (`workflow_call` with `backend_only`, which skips the `frontend` job), so the deploy runs the same backend tests without a copy; its concurrency group includes the workflow name, so that call never waits behind the CI run on `main` for the same commit. `.github/workflows/deploy-backend.yml` deploys the backend to both Lambdas ([ADR-0006](adr/0006-backend-deploy-through-ci-with-oidc.md), [github_actions_deploy.md](hosting/github_actions_deploy.md)): manual trigger only, from `main`, behind the `production` environment's approval. It runs `ci.yml`'s backend job, then on an arm64 runner signs in to AWS with an OIDC role, builds `backend/` and pushes it tagged with the commit SHA, checks in ECR that it's a single image (not an index, which Lambda rejects), updates both Lambdas to that tag, compares their digests, calls `/health`, and only then moves `latest` to that image (so `latest`, which the manual fallback deploys, is always the last good deploy). With `image_tag` set it rolls back to that existing tag without testing or building (and moves `latest` back). Account-specific values are the environment's variables, plus the role ARN as a secret (the account ID is masked in the public logs). `.github/workflows/weekly-query.yml` is the scheduled job that runs `backend/app/scripts/weekly_query.py` against production.
 - `CLAUDE.md` and `.claude/` hold the rules, skills and reviewer for AI coding agents (`.claude/settings.json` is shared; `.claude/settings.local.json` is personal and gitignored); `scripts/worktree.sh` creates and removes a git worktree per agent session ([working_with_agents.md](working_with_agents.md)) and sets `core.hooksPath`.
+- `scripts/gen-api-types.sh` (`npm run gen:api` in `frontend/`) generates `frontend/types/api.ts` from the backend's OpenAPI schema: it imports `app.main` with `.env` loading off, a throwaway SQLite URL and a dummy `SECRET_KEY` (no server, no database), writes `app.openapi()` to a temporary file, and runs `openapi-typescript` on it with `--default-non-nullable false` (a field with a default is required only if the schema says so; §5). Python is `$PYTHON`, else the repo's `venv/`, else `python3`.
 - `.githooks/` (`pre-commit`, `commit-msg`, `pre-push`) runs `scripts/hooks/gitleaks.sh`, which scans staged changes, commit messages and commit ranges (changes, merge resolutions and messages) for secrets with gitleaks' default rules and prints only rule ID, file, line and fingerprint (`scripts/hooks/finding.tmpl`). Active once `core.hooksPath` is `.githooks` ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md), [working_with_agents.md](working_with_agents.md#secret-scanning)).
 
 ### Backend
@@ -63,7 +64,7 @@ flowchart LR
 - `backend/app/scripts/sync_db.py` contains match synchronization, upserts, and the Lambda/CLI wrapper.
 - `backend/app/scripts/explain_matches.py` seeds made-up data into a local `explain_*` Postgres database and runs `EXPLAIN ANALYZE` on the match list query (a local tool; how-to in `docs/backend/local_testing.md` §5).
 - `backend/app/scripts/seed_dev.py` upserts 2 made-up competitions, 12 teams and 30 matches (dated from today, UTC: 26 finished before, 4 scheduled after; external ids from 990001/990101/99000001, far from football-data.org's) through the sync's own `upsert_*` functions, so re-runs update the same rows. It refuses any database but a Postgres on `localhost`, `127.0.0.1` or `db` (`check_local_postgres_url`). The Compose `seed` service runs it on every `up`.
-- `backend/app/utils/security.py` implements bcrypt password hashing and JWT authentication.
+- `backend/app/utils/security.py` implements password hashing (pwdlib: Argon2, plus bcrypt for older hashes) and JWT authentication (PyJWT).
 - `backend/app/utils/local_postgres.py` defines `check_local_postgres_url()`, the one check that a URL can only reach a local Postgres (local host, no query string, `PGHOSTADDR`/`PGSERVICE` unset), used by the test suite and `explain_matches` before they empty tables.
 - `backend/app/utils/time_provider.py` supplies injectable time abstractions used by the API client, `seed_dev` (`UtcDatetimeProvider`) and tests.
 - `backend/Dockerfile` builds an AWS Lambda-compatible Python 3.13 image.
@@ -79,7 +80,9 @@ flowchart LR
 - `frontend/components/UserLogin.tsx` implements login and account creation forms.
 - `frontend/components/MatchCard.tsx` renders one match and manages optimistic completion updates.
 - `frontend/components/RefreshButton.tsx` starts synchronization and displays freshness information.
-- `frontend/types/matches.ts` contains frontend interfaces for matches, teams, competitions, and user-match records.
+- `frontend/types/api.ts` is generated (`npm run gen:api`, never edited by hand): `paths` (every route with its parameters, body and responses) and `components["schemas"]` (every Pydantic schema), from the backend's OpenAPI schema.
+- `frontend/types/matches.ts` gives short names to the generated schemas the components use: `Match`, `Team`, `Competition`, `Score` and `SyncStatus`.
+- `frontend/lib/api.ts` is the typed API client (§9).
 - `frontend/app/globals.css` imports Tailwind CSS and establishes global colors and typography.
 - `frontend/Dockerfile.dev` builds the Compose frontend image (`node:24-slim`, `npm ci` from the lockfile, so `node_modules` has Linux binaries; the source is mounted at run time). `frontend/Dockerfile.dev.dockerignore` sends only the package files to Docker.
 - `frontend/.nvmrc` pins the Node major version (24) that CI uses; `frontend/package.json` also declares `engines.node >=20.9`, Next.js 16's minimum.
@@ -139,9 +142,9 @@ When `hide_done=true`, rows whose user-specific `is_done` value is `true` are fi
 
 #### Account creation and login
 
-`POST /users` accepts an email and a password of at least six characters. Email validation is performed by `EmailStr`; duplicate emails return `400`. Passwords are bcrypt-hashed before insertion and are never included in the response.
+`POST /users` accepts an email and a password of at least 12 characters (`422` otherwise). Email validation is performed by `EmailStr`; duplicate emails return `400`. Passwords are Argon2-hashed before insertion (§8) and are never included in the response.
 
-`POST /token` uses `OAuth2PasswordRequestForm`, so clients must submit URL-encoded `username` and `password` fields. The user is looked up by email, the password is verified, and a bearer JWT is returned. Invalid credentials return `401` with a `WWW-Authenticate: Bearer` header.
+`POST /token` uses `OAuth2PasswordRequestForm`, so clients must submit URL-encoded `username` and `password` fields. The user is looked up by email, the password is verified, and a bearer JWT whose subject is the user's id is returned. It doesn't check the password's length, so accounts created before the 12-character minimum (#11) still sign in. If the stored hash is an old bcrypt hash, or Argon2 with other settings, a successful login replaces it with a current Argon2 hash and commits (`verify_and_update`), so hashes move to Argon2 as people sign in. Invalid credentials return `401` with a `WWW-Authenticate: Bearer` header.
 
 #### User-specific completion state
 
@@ -204,7 +207,7 @@ A match belongs to one competition and has home/away team relationships. It can 
 
 - `id`: integer primary key.
 - `email`: unique, indexed, required login identifier.
-- `hashed_password`: required bcrypt hash.
+- `hashed_password`: required password hash: Argon2id (`$argon2id$…`, about 97 characters) for accounts created or signed in to since #11, bcrypt (`$2b$…`) for the rest until their next login (§8).
 - `is_active`: defaults to `true`.
 - `is_verified`: defaults to `false`; currently not enforced by authentication.
 - `hide_scores`: defaults to `false`.
@@ -242,19 +245,21 @@ The synchronization service creates or updates the `matches_sync` record.
 
 The schemas in `backend/app/schemas.py` bridge SQLAlchemy objects, Football Data API data, and HTTP payloads.
 
-- `TeamSchema` exposes the external team ID through the field name `id` and maps it to `Team.external_id` when reading ORM attributes.
+- `TeamSchema` has a field `id` with the alias `external_id`: it reads `Team.external_id` from the ORM object, and responses send it as `external_id` (not `id`).
 - `CompetitionSchema` does the same for competitions.
 - `ScoreValues` allows nullable home and away integers.
 - `ScoreSchema` requires `duration` and `fullTime`, permits an optional `halfTime`, and allows additional API fields such as `extraTime`.
-- `MatchSchema` exposes `match_id` as an alias of `Match.external_id`, includes nested teams and competition, and adds the user-specific `is_done` field.
-- `UserCreate` validates email and enforces a six-character minimum password.
-- `Token` is the `POST /token` response (`access_token`, `token_type`); `TokenData` describes the JWT payload.
+- `MatchSchema` has a field `match_id` with the alias `external_id` (sent as `external_id`), includes nested teams and competition, and adds the user-specific `is_done` field.
+- `UserCreate` validates email and enforces a 12-character minimum password (sign-up only; login doesn't check length).
+- `Token` is the `POST /token` response (`access_token`, `token_type`).
 - `UserResponse` exposes only ID, email, and `hide_scores`.
 - `UserMatchResponse` exposes user ID, external match ID, and completion state.
 - `MessageResponse` (`{ message }`) is the `DELETE /users/me` response; `SyncTriggerResponse` (`success`, `message`) and `SyncStatusResponse` (`last_run_at`, `is_fresh`, `status`) are the two sync responses.
 - `UserSettingsUpdate` contains the `hide_scores` boolean.
 
-Because `populate_by_name=True` and aliases are used, the backend’s actual serialized match key is `external_id` under normal Pydantic alias serialization, while the internal schema field is `match_id`.
+Because `populate_by_name=True` and aliases are used, the backend’s actual serialized match key is `external_id` under normal Pydantic alias serialization, while the internal schema field is `match_id`. FastAPI serializes responses and writes the OpenAPI schema by alias, so `/openapi.json` uses the same names the responses do.
+
+The five schemas in match responses (`MatchSchema`, `TeamSchema`, `CompetitionSchema`, `ScoreSchema`, `ScoreValues`) use the config `RESPONSE_SCHEMA` (`json_schema_serialization_defaults_required=True`). The serializer always writes a field that has a default (`is_done`, `short_name`, `winner`, …), so with this setting the OpenAPI schema marks it required, and the generated frontend types say it's always there (`is_done: boolean`, `short_name: string | null`) instead of optional. It changes only the schema: validation, defaults and responses are the same, and no schema is split into `-Input`/`-Output` variants. Request schemas don't use it, so a request field with a default stays optional (`POST /token`'s `scope`).
 
 ## 6. External football API client
 
@@ -338,17 +343,37 @@ The module’s CLI entry point refuses to run when the database URL setting cont
 
 ## 8. Authentication and security
 
-`backend/app/utils/security.py` uses Passlib’s bcrypt scheme and `python-jose` JWTs.
+`backend/app/utils/security.py` hashes passwords with `pwdlib` and signs JWTs with `PyJWT` (#11, [ADR-0007](adr/0007-pwdlib-argon2-and-pyjwt.md); before that, Passlib's bcrypt and `python-jose`).
 
-- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`.
+Passwords:
+
+- `password_hash = PasswordHash((Argon2Hasher(memory_cost=19456, time_cost=2, parallelism=1), BcryptHasher()))`. New hashes are Argon2id with OWASP's minimum settings (19 MiB, 2 passes, 1 lane), sized so a hash fits in a small Lambda. The bcrypt hasher only verifies hashes made before #11.
+- `verify_and_update_password(password, hash, user_id=None)` returns `(valid, new_hash)`. `new_hash` is set when the stored hash is bcrypt or Argon2 with other settings; `POST /token` saves it (§3).
+- Long passwords on bcrypt hashes: Passlib and bcrypt < 5 cut passwords to their first 72 bytes before hashing, without saying so; bcrypt 5 raises instead. So a password over 72 bytes against a bcrypt hash is checked on its first 72 bytes (`bcrypt.checkpw`), as it was stored, and if right it is rehashed whole with Argon2, after which the full password is what counts.
+- Errors: a stored hash no hasher recognises (`UnknownHashError`) or a malformed one (`HashVerificationError`) counts as a wrong password (`401`); the first is logged as a warning with the user id, never the hash (the exception's own message contains it). `HashGenerationError` (the password was right but the new hash couldn't be made, e.g. Argon2 out of memory) propagates as a `500`, so it isn't mistaken for a wrong password.
+
+Tokens:
+
+- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when it's shorter than 32 bytes, as the test command's `test-only` is; it still works.
 - JWT algorithm is HS256.
-- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default seven days).
-- The subject (`sub`) contains the user email.
-- `get_current_user()` decodes the bearer token, requires a subject, looks up the email, and returns `401` for decode or lookup failures.
+- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle or settings change gets `401`. In an open tab, a match-list fetch that gets `401` only empties the list (§10, item 6) until one of those happens.
+- The subject (`sub`) is the user's id as a string (`"42"`). Tokens from before #11 carried the email, so they all became invalid with it (everyone signed in once).
+- `get_current_user()` decodes the bearer token, requires `exp` and `sub`, converts `sub` to an integer, loads the user by id (`db.get`), and returns `401` for an invalid or expired token, a missing claim, a non-numeric subject, or a user that no longer exists.
+- `/token` doesn't hash anything when the email has no account, so its response time can show whether an email is registered (unchanged by #11).
 
 The `is_active` and `is_verified` columns exist, but `get_current_user()` currently does not reject inactive or unverified users.
 
 ## 9. Frontend behavior
+
+### API client and types
+
+Every backend call goes through `api` in `frontend/lib/api.ts`, an [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) client typed with the generated `paths` from `types/api.ts`, with `baseUrl` `NEXT_PUBLIC_API_URL`. A call names the route as the backend does (`api.POST('/matches/{match_id}/status', { params: { path: { match_id }, query: { is_done } } })`), so a wrong path, parameter, body or response field is a `tsc` error. It returns `{ data, error, response }`: `data` on a 2xx, otherwise `error`, the parsed body (JSON, or the text when the body isn't JSON). A network failure still throws, as `fetch` does. The components check `response.ok` and `response.status` as they used to check the `fetch` response.
+
+- `authHeader(token)` returns the bearer header; each call that needs the JWT passes it, so public calls (`POST /token`, `POST /users`, sync status) send none.
+- `errorDetail(error)` returns `detail` from an error body, or `undefined`. The backend sends a message string for every error, a `422` included (§3, "Validation error behavior"), but the generated types describe only the `422` body, and as FastAPI's default (`HTTPValidationError`, a list of errors), so it returns `unknown` and callers check for a string.
+- `POST /token` passes `Content-Type: application/x-www-form-urlencoded`, which makes openapi-fetch send the body as a form.
+
+The types come from the backend: after a change to a route or a schema, `npm run gen:api` regenerates `types/api.ts` (how-to: `docs/frontend/local_testing.md`), and CI fails if the committed file differs from what the backend generates.
 
 ### Root layout
 
@@ -407,8 +432,8 @@ The component explicitly handles `429`, although the current backend sync route 
 
 The current implementation has several important contract details and inconsistencies:
 
-1. **Match type is broader than backend output:** `frontend/types/matches.ts` describes fields such as `matchday`, `stage`, `last_updated`, `competition_id`, and nested competition data that `MatchSchema` does not return. The UI currently uses only `external_id`, `utc_date`, `status`, `score`, `home_team`, `away_team`, and `is_done`.
-2. **Schema naming relies on aliases:** Backend code uses `match_id` internally, while the frontend reads `external_id`. This works because Pydantic aliases are emitted by default, but changing serialization settings would break the frontend.
+1. **Frontend types are generated:** `frontend/types/api.ts` comes from the backend's OpenAPI schema (`npm run gen:api`), and `types/matches.ts` only renames its schemas, so the frontend's `Match` has exactly the fields `MatchSchema` sends. CI regenerates the file and fails if it differs from the committed one.
+2. **Schema naming relies on aliases:** Backend code uses `match_id` (and `id` on teams and competitions) internally, while responses and the OpenAPI schema use the alias `external_id`. The generated types follow the schema, so a serialization change that dropped the aliases would change `types/api.ts`, fail CI until regenerated, and then fail `tsc` wherever the frontend reads `external_id`. `test_main.py` also checks the schema against a real `GET /matches` response.
 3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns the last synchronization time, the freshness indicator and `status` (not `last_error`); the frontend shows `PARTIAL` and `FAILED` as a warning under the refresh button.
 4. **PostgreSQL-specific upsert:** The completion toggle picks the Postgres or SQLite `insert` from the session's dialect (§3), so it runs the same on both. The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect. The tests run them on both (CI runs the suite on Postgres too). Teams and competitions are inserted with the API's id as their primary key, which doesn't advance Postgres's id sequences (#31).
 5. **Alembic URL behavior:** Online migrations use `get_settings().database_url`: the `DATABASE_URL` environment variable, else `backend/.env` (unless `PYTHON_DOTENV_DISABLED` is set). If neither sets it, `env.py` raises `DATABASE_URL is not set` instead of falling back to the local SQLite default. Offline migrations use the placeholder URL in `alembic.ini`.
@@ -420,7 +445,7 @@ The current implementation has several important contract details and inconsiste
 Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy, mocks, and a test database: a SQLite file by default, or a local Postgres when `TEST_DATABASE_URL` is set.
 
 - `conftest.py` defines the test engine (SQLite, or Postgres through `postgres_test_db.py`), the `postgres_only` skip on SQLite, a report header naming the database, transactional sessions, sample API payloads, mock time providers, authenticated headers, a persisted match fixture, and a session-wide user.
-- `test_auth.py` covers successful login and invalid credentials.
+- `test_auth.py` covers login (success, wrong password, unknown email), the token's subject being the user's id and working on `/users/me`, `401` for tokens with an email subject, no `sub`, no `exp`, an expired `exp` or a user that doesn't exist, an old bcrypt hash signing in and being replaced by Argon2 (and not again), a failed login leaving it alone, a wrong 100-character password against a bcrypt hash giving `401`, an old account whose 96-byte password was stored cut to 72 bytes still signing in and being rehashed whole (its first 72 bytes alone then fail), an existing 6-character password still signing in, and sign-up refusing 11 characters and accepting 12.
 - `isolated_process.py` (helpers, not tests) runs a fresh process with only the given variables and `.env` off (`run_isolated`), plus the paths to the backend, the repo root and `alembic`.
 - `test_config.py` covers settings loading (`backend/.env` path, `PYTHON_DOTENV_DISABLED`, environment over `.env`, unknown keys ignored, defaults, `ENV`, JSON `CORS_ORIGINS`, `is_set`), CORS preflights from allowed and unknown origins, the absence of an `OPTIONS` route, and, in separate processes with `.env` off: the scheduled job run as the workflow runs it with only `DATABASE_URL`, its refusal without it, a clear error from the job, Alembic and the API when `DATABASE_URL` is empty, `security.py` failing without `SECRET_KEY`, and Alembic refusing without `DATABASE_URL`.
 - `postgres_test_db.py` (helpers, not tests) checks `TEST_DATABASE_URL` through `app/utils/local_postgres.py` (a `postgresql` URL on `localhost`, `127.0.0.1` or `postgres`, with no query string and neither `PGHOSTADDR` nor `PGSERVICE` set, since libpq lets those override the host; else `RuntimeError` without echoing the URL), names the test database `test_<branch>` (from `git branch --show-current`; the worktree folder's name on a detached HEAD; lowercase, `[a-z0-9_]`, at most 63 characters, a longer name cut and ended with a hash of the full one) and creates it on that server if missing. The URL's own database is only used to run `CREATE DATABASE`.
@@ -430,8 +455,8 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 - `test_football_api.py` covers token requirements (explicit or from settings), competition validation, request construction, date defaults, rate limiting, API errors, extraction of nested data, preservation of extra score fields, and all-competition aggregation.
 - `test_models.py` covers model timestamp defaults: `created_at` per insert (ORM and Core), `last_updated` moving on each change and not on a repeated status, including through the toggle route. It patches `datetime` in `app.models` to control the clock.
 - `test_migrations.py` runs Alembic for real in a separate process with only `DATABASE_URL`, on a SQLite file and, when the run uses Postgres, a fresh `test_migrations_<hash of the test database's name>` database on the same local server (force-dropped afterwards): migration `aa4f28ec7f28` deletes duplicate `user_matches` rows keeping the highest `id`, adds the constraint and index, downgrades and upgrades again; and `alembic check` finds no difference between `models.py` and the schema the migrations build.
-- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses (including `PARTIAL` without the error text), and each router's routes appearing once under its OpenAPI tag. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
-- `test_security.py` covers bcrypt hashing, password verification, random salts, JWT claims, custom expiry, and signature rejection.
+- `test_main.py` covers root and health endpoints, match serialization, user-specific completion state, authentication requirements, pagination/filtering and the `limit`/`offset` bounds, validation formatting, sync execution modes, sync freshness, Lambda failures, status responses (including `PARTIAL` without the error text), each router's routes appearing once under its OpenAPI tag, and the OpenAPI schema the frontend types come from: alias names (`external_id`, never `match_id` or `id`), fields with defaults required in response schemas but not in request bodies, and every key of a real `GET /matches` response (match, team, competition, score) described by it. Sync tests patch the helpers where the sync router imports them (`app.api.routes.sync.perform_sync`, `.get_sync_freshness`, …) and `boto3.client` globally.
+- `test_security.py` covers Argon2id hashing with the configured settings, password verification, random salts, `verify_and_update_password` (no update for a current hash; a bcrypt hash, a hardcoded one of a made-up password, verifying and getting an Argon2 replacement; Argon2 with pwdlib's default settings upgraded; a long password against its old truncated bcrypt hash verifying and being rehashed whole; a wrong long password counting as wrong; an unknown hash counting as wrong and logged with the user id but not the hash; `HashGenerationError` propagating), JWT claims (`sub` is the id), the 24-hour default and custom expiry, and signature rejection. `conftest.py`'s `auth_headers(email)` signs a token for that user's id (a made-up id when there's no such user).
 - `test_sync_db.py` covers date selection, PostgreSQL upsert statement shape, the upserts run for real (a second `upsert_match` with the same `external_id` updates the row in place; teams and competitions are renamed), database failures, event-source routing, session cleanup, sync success/failure metadata with mocks, fresh-data short-circuiting, and the no-close behavior of `perform_sync()`. It also runs `perform_sync()` for real with a mocked API (on SQLite and Postgres): a match the database refuses (a nameless team, a missing date) or that fails in Python is skipped with its own teams and competition rolled back, the matches before and after it are stored, and the sync records `PARTIAL` with every skipped id; a clean run records `SUCCESS` with no error; and `skipped_summary()`'s text, fallback and length cap.
 - `test_sync_service.py` covers missing, stale, fresh, boundary, naive-datetime, create/update, last-run time and status metadata behavior, and (Postgres only) that `last_run_at` comes back timezone-aware with the same instant.
 - `test_user_matches.py` covers one row per (user, match): toggling repeatedly through the route, `set_match_done` creating then updating, other users' rows untouched, the database refusing a duplicate row (`IntegrityError`; on Postgres naming the constraint), and refusing an unsupported dialect.
@@ -440,7 +465,7 @@ Tests are under `backend/tests` and use pytest, FastAPI `TestClient`, SQLAlchemy
 
 The fixtures use a session-scoped database (all tables dropped and recreated at the start of each run) and function-scoped transactions. `db_session` follows SQLAlchemy's recipe for test suites (`join_transaction_mode="create_savepoint"`): `commit()` and `rollback()`, by the test or by the code under test (routes through `client_with_db`, `perform_sync()`), only end a SAVEPOINT inside the test's transaction, so they can't commit for real or end it early. On SQLite, two listeners on the test engine (`connect`: the driver's own transaction handling off; `begin`: emit `BEGIN`) are SQLAlchemy's documented fix for the pysqlite driver, without which `RELEASE SAVEPOINT` would commit for real. On Postgres, connections use the UTC time zone, as production does. `override_settings(**fields)` serves a custom `Settings` to routes that take `Depends(get_settings)` (the sync route), e.g. `override_settings(env="production")`. The transaction is rolled back after each test, while the shared test user is inserted once for the session.
 
-CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. The backend deploy workflow calls `ci.yml` with `backend_only` and runs the same job before deploying (shown there as `test / backend`). There are no frontend tests yet; the `frontend` job type-checks, lints and builds.
+CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pull request and push to `main` with the same command and variables as CLAUDE.md, on Python 3.13: once on SQLite, then again on a `postgres:16` service with `TEST_DATABASE_URL`. Both runs are steps of the one `backend` job, because the `main` ruleset requires a check with exactly that name. The backend deploy workflow calls `ci.yml` with `backend_only` and runs the same job before deploying (shown there as `test / backend`). There are no frontend tests yet; the `frontend` job checks that `types/api.ts` is up to date (it sets up Python 3.13 and installs `backend/requirements.txt` to generate the schema), type-checks, lints and builds.
 
 ## 12. Configuration and runtime requirements
 
@@ -464,13 +489,13 @@ If `PYTHON_DOTENV_DISABLED` is set to `1`, `true`, `t`, `yes` or `y` (any case),
 | `ENV` | `local` | `production` (any case) makes `POST /api/matches/sync` invoke the worker Lambda (`Settings.use_lambda_for_sync`). |
 | `LAMBDA_FUNCTION_NAME` | `soccer-match-tracker-sync-worker` | The Lambda invoked for sync in production. |
 | `CORS_ORIGINS` | the four origins in §3 | `CORSMiddleware`. From the environment, a JSON list: `CORS_ORIGINS='["https://a.example","https://b.example"]'`. Replaces the defaults, doesn't add to them. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | JWT lifetime in `utils/security.py`. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` (24 hours) | JWT lifetime in `utils/security.py`. |
 
 All settings are read once per process (`get_settings()` is cached, and CORS origins, `SECRET_KEY`, the token lifetime and the database URL are also captured at import), so a change takes effect only when the process starts: a Lambda picks it up in a new execution environment, which AWS starts after the configuration is saved.
 
 ### Frontend environment variable
 
-- `NEXT_PUBLIC_API_URL`: base URL concatenated with every backend route. The frontend expects this value to be defined at build/runtime. CI builds with the placeholder `http://localhost:8000`; nothing calls it during the build.
+- `NEXT_PUBLIC_API_URL`: the `baseUrl` of the API client in `lib/api.ts`, so the base of every backend route. The frontend expects this value to be defined at build/runtime. CI builds with the placeholder `http://localhost:8000`; nothing calls it during the build.
 
 The Node version is pinned in `frontend/.nvmrc` (CI reads it). Amplify's build image chooses its own Node version unless its build spec selects one (see the hosting tutorial).
 
@@ -482,6 +507,7 @@ Backend dependencies are listed in `backend/requirements.txt`; pytest uses `back
 - `npm run build` creates a production build.
 - `npm run start` serves the production build.
 - `npm run lint` runs ESLint.
+- `npm run gen:api` regenerates `types/api.ts` (`scripts/gen-api-types.sh`).
 
 The backend can be run directly through the `if __name__ == "__main__"` block in `backend/app/main.py`, which launches Uvicorn on `127.0.0.1:8000`.
 

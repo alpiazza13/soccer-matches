@@ -82,7 +82,7 @@ Then start it:
 cd backend && ../venv/bin/uvicorn app.main:app --reload
 ```
 - http://127.0.0.1:8000/docs lists every endpoint and lets you try them out (`/health`, `/matches`, `/users`, `/token`, the sync routes).
-- Per-user routes need a sign-in: create a user with `POST /users`, then click **Authorize** in `/docs` and enter that email (in the "username" box) and password. Swagger gets the token from `/token` for you.
+- Per-user routes need a sign-in: create a user with `POST /users` (password at least 12 characters), then click **Authorize** in `/docs` and enter that email (in the "username" box) and password. Swagger gets the token from `/token` for you.
 
 ### Check a route without your `.env`
 For routes that don't need data (`/`, `/health`, `/docs`), you can skip `backend/.env` entirely: the same three variables as the tests give the server a throwaway in-memory database and no API token, so it can't reach Supabase. Use another port if 8000 is taken:
