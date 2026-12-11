@@ -57,7 +57,7 @@ docker exec test-postgres createdb -U postgres ui_check
 PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check venv/bin/alembic upgrade head   # from the repo root
 
 # Terminal 1: backend
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check SECRET_KEY=local-only ../venv/bin/uvicorn app.main:app --port 8000
+cd backend && PYTHON_DOTENV_DISABLED=1 ENV=local DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check SECRET_KEY=local-only ../venv/bin/uvicorn app.main:app --port 8000
 # Terminal 2: frontend (frontend/.env.local points it at port 8000)
 cd frontend && npm run dev
 ```
@@ -66,7 +66,7 @@ Open http://localhost:3000 and create an account (any email; this database is th
 docker exec test-postgres psql -U postgres -d ui_check -c "INSERT INTO sync_metadata (sync_key, last_run_at, status, last_error) VALUES ('matches_sync', now(), 'PARTIAL', 'test');"
 docker exec test-postgres psql -U postgres -d ui_check -c "UPDATE sync_metadata SET status='FAILED'"    # red; 'SUCCESS' hides it
 ```
-Don't press **Refresh Data** here: with `.env` off there is no football API token, so the sync just records `FAILED`; with `FOOTBALL_DATA_API_TOKEN` set in your shell it would call the real API (CLAUDE.md rule 3). When you're done, stop both servers (Ctrl+C) and `docker exec test-postgres dropdb -U postgres ui_check`.
+Don't press **Refresh Data** here: with `.env` off there is no football API token, so the sync just records `FAILED`; with `FOOTBALL_DATA_API_TOKEN` set in your shell it would call the real API (CLAUDE.md rule 3). `ENV=local` in the backend command matters too: `.env` off doesn't stop variables exported in your shell, and with `ENV=production` the sync button would invoke the production sync Lambda instead. When you're done, stop both servers (Ctrl+C) and `docker exec test-postgres dropdb -U postgres ui_check`.
 
 ### Check CORS
 With the server running (port 8000, or 8001 as above), send the preflight a browser sends before an authenticated request:
