@@ -35,7 +35,7 @@ Docker is an industry-standard containerization platform that encapsulates appli
     
     - **What it is:** AWS's identity, access control, and security service.
         
-    - **Application:** Secures local deployments via a dedicated IAM user with programmatic keys to avoid using the Root Account. The GitHub Actions deploy uses an IAM role instead (`github-actions-deploy-backend`), which only this repo's `production` environment can assume through GitHub's OIDC provider, and which may only push to the backend ECR repository and update the two Lambdas. Uses IAM roles to explicitly grant the API Lambda permission to invoke the Sync Worker Lambda.
+    - **Application:** Secures local deployments via a dedicated IAM user with programmatic keys to avoid using the Root Account. The GitHub Actions deploy uses an IAM role instead (`soccer-match-tracker-github-deploy`), which only this repo's `production` environment can assume through GitHub's OIDC provider, and which may only push to the backend ECR repository and update the two Lambdas. Uses IAM roles to explicitly grant the API Lambda permission to invoke the Sync Worker Lambda.
         
 - **ECR (Elastic Container Registry)**
     
