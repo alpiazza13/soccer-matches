@@ -5,17 +5,20 @@ Failed sign-ins are rows in `login_attempts`, so every Lambda instance sees the
 same count and cold starts don't reset it. The route calls `start_attempt()`
 before checking the password:
 
-1. It writes this attempt's row and commits, then counts the email's rows within
-   the window, its own included. The email is the username exactly as typed:
-   login looks accounts up exactly, and sign-up keeps the case before the `@`,
-   so `Bob@x.com` and `bob@x.com` can be two accounts. A shared lowercase count
-   would let one of them clear the other's failures by signing in. Writing first means two requests at the same
-   moment each see the other: of a burst of 20 guesses, at most `max_failures`
-   get their password checked (the k-th to commit sees at least k rows).
-2. Over the limit: the row is deleted again (a refused attempt doesn't extend
+1. It writes this attempt's row and commits, then counts the email's other rows
+   within the window (its own left out by id). Writing first means two requests
+   at the same moment each see the other: of a burst of 20 guesses, at most
+   `max_failures` get their password checked (the k-th to commit sees at least
+   k - 1 others).
+2. With `max_failures` or more others: the row is deleted again (a refused attempt doesn't extend
    the lockout) and `LoginBlocked` says how long to wait.
 3. Otherwise the password is checked: on failure the row stays as the failure
    (`record_failure()`), on success all of the email's rows go (`clear()`).
+
+The email is the username exactly as typed: login looks accounts up exactly, and
+sign-up keeps the case before the `@`, so `Bob@x.com` and `bob@x.com` can be two
+accounts. A shared lowercase count would let one of them clear the other's
+failures by signing in.
 """
 import math
 from dataclasses import dataclass
