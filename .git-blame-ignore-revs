@@ -1,0 +1,4 @@
+# Formatting-only commits: git blame skips them once you run
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# ruff format of the backend (#15)
+e309f15dee836990050530146b1ceb74bfccaa2d
