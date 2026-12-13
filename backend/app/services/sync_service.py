@@ -1,10 +1,16 @@
 from datetime import datetime, timezone
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models import SyncMetadata
 
+
+def _get_sync_metadata(db: Session, sync_key: str) -> SyncMetadata | None:
+    """The row for `sync_key` (unique), or None if that sync never ran."""
+    return db.scalar(select(SyncMetadata).where(SyncMetadata.sync_key == sync_key))
+
 # Helper to check if a sync is actually needed
 def get_sync_freshness(db: Session, sync_key: str, threshold_seconds: int = 300) -> bool:
-    sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
+    sync_meta = _get_sync_metadata(db, sync_key)
     if not sync_meta or not sync_meta.last_run_at:
         return False
     
@@ -17,7 +23,7 @@ def get_sync_freshness(db: Session, sync_key: str, threshold_seconds: int = 300)
 
 # Helper to update metadata records
 def update_sync_metadata(db: Session, sync_key: str, status: str, error: str | None = None):
-    sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
+    sync_meta = _get_sync_metadata(db, sync_key)
     if not sync_meta:
         sync_meta = SyncMetadata(sync_key=sync_key)
         db.add(sync_meta)
@@ -28,10 +34,10 @@ def update_sync_metadata(db: Session, sync_key: str, status: str, error: str | N
     db.commit()
 
 def get_last_sync_time(db: Session, sync_key: str) -> datetime | None:
-    sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
+    sync_meta = _get_sync_metadata(db, sync_key)
     return sync_meta.last_run_at if sync_meta else None
 
 def get_last_sync_status(db: Session, sync_key: str) -> str | None:
     """IN_PROGRESS, SUCCESS, PARTIAL (some matches skipped) or FAILED; None if never run."""
-    sync_meta = db.query(SyncMetadata).filter_by(sync_key=sync_key).first()
+    sync_meta = _get_sync_metadata(db, sync_key)
     return sync_meta.status if sync_meta else None

@@ -1,6 +1,7 @@
 import os
 import sys
 from datetime import timedelta
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert
 from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
@@ -9,7 +10,7 @@ from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
 # Add backend to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from app.database import SessionLocal, Base, engine
+from app.database import SessionLocal
 from app.models import Team, Match, Competition
 from app.schemas import TeamSchema, MatchSchema, CompetitionSchema
 from app.services.football_api import FootballAPIClient
@@ -17,7 +18,7 @@ from app.services.football_api import FootballAPIClient
 
 def get_sync_start_date(db: Session) -> str:
     """Logic for determining the start date."""
-    last_match = db.query(Match).order_by(Match.utc_date.desc()).first()
+    last_match = db.scalars(select(Match).order_by(Match.utc_date.desc()).limit(1)).first()
     if last_match:
         return (last_match.utc_date - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
     return DEFAULT_SYNC_START_DATE

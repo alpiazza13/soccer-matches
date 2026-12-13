@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession
@@ -21,7 +22,7 @@ router = APIRouter(tags=["users"])
 @router.post("/users", response_model=UserResponse)
 def create_user(user: UserCreate, db: DbSession):
     """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash."""
-    existing = db.query(UserModel).filter(UserModel.email == user.email).first()
+    existing = db.scalar(select(UserModel).where(UserModel.email == user.email))
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
@@ -94,7 +95,7 @@ def login_for_access_token(
         )
 
     # Find user by email (OAuth2 uses 'username' field for the login ID)
-    user = db.query(UserModel).filter(UserModel.email == form_data.username).first()
+    user = db.scalar(select(UserModel).where(UserModel.email == form_data.username))
 
     valid, new_hash = (False, None)
     if user:

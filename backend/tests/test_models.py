@@ -90,7 +90,7 @@ def test_user_match_last_updated_unchanged_when_nothing_changes(db_session, pers
         at(clock, T2)
         # Load the row first, as the toggle route does; assigning to an expired
         # attribute would count as a change and issue an UPDATE.
-        loaded = db_session.query(UserMatch).filter(UserMatch.id == user_match.id).one()
+        loaded = db_session.scalars(select(UserMatch).where(UserMatch.id == user_match.id)).one()
         loaded.is_done = True
         db_session.commit()
 
@@ -106,7 +106,7 @@ def test_toggle_route_sets_last_updated_only_when_status_changes(
 
     def last_updated() -> datetime:
         db_session.expire_all()
-        row = db_session.query(UserMatch).filter(UserMatch.match_id == persisted_match.id).one()
+        row = db_session.scalars(select(UserMatch).where(UserMatch.match_id == persisted_match.id)).one()
         return naive(row.last_updated)
 
     with patch("app.models.datetime") as clock:
