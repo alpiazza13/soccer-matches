@@ -105,3 +105,20 @@ describe('MatchCard with "Hide Scores"', () => {
     await waitFor(() => expect(score).toHaveClass('blur-md'));
   });
 });
+
+describe('MatchCard team names', () => {
+  it('shows and labels the full name when the short name is missing', () => {
+    const match = makeMatch();
+    render(
+      <UserProvider>
+        <MatchCard
+          match={{ ...match, home_team: { ...match.home_team, short_name: null } }}
+          onToggle={vi.fn()}
+        />
+      </UserProvider>,
+    );
+
+    expect(screen.getByText('Northbridge FC')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mark Northbridge FC vs Eastfield as done')).toBeInTheDocument();
+  });
+});

@@ -10,6 +10,10 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
     const [done, setDone] = useState(match.is_done);
     const [showScoreLocally, setShowScoreLocally] = useState(false);
 
+  // The API's short name can be null: fall back to the full name.
+  const home = match.home_team.short_name ?? match.home_team.name;
+  const away = match.away_team.short_name ?? match.away_team.name;
+
   const localDate = new Date(match.utc_date);
   const dateString = localDate.toLocaleDateString();
   const timeString = localDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -59,7 +63,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
       </div>
 
       <div className="flex-1 flex items-center justify-center gap-4">
-        <span className="flex-1 text-right">{match.home_team.short_name}</span>
+        <span className="flex-1 text-right">{home}</span>
 
         <div 
           className="relative group cursor-pointer"
@@ -78,7 +82,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
           )}
         </div>
 
-        <span className="flex-1 text-left">{match.away_team.short_name}</span>
+        <span className="flex-1 text-left">{away}</span>
       </div>
 
       <div className="w-32 flex items-center justify-end gap-3">
@@ -87,7 +91,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
           type="checkbox" 
           checked={done} 
           onChange={toggleDone}
-          aria-label={`Mark ${match.home_team.short_name} vs ${match.away_team.short_name} as done`}
+          aria-label={`Mark ${home} vs ${away} as done`}
           className="w-5 h-5 rounded border-gray-300 text-blue-600 cursor-pointer"
         />
       </div>

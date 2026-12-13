@@ -421,7 +421,7 @@ The frontend additionally filters `matches` locally when `hideDone` is enabled, 
 
 ### Match card
 
-`MatchCard` displays the localized date, home and away short names, score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `signOutIfCurrent(token)` with the token that made the request.
+`MatchCard` displays the localized date, home and away short names (the full name when the API sends no short name), score, status, and a completion checkbox. Completion changes are optimistic: the local card and parent list update before `POST /matches/{external_id}/status` completes; a network error or an HTTP error response (`res.ok` false) reverts both, and a `401` (expired or invalid token) also calls `signOutIfCurrent(token)` with the token that made the request.
 
 The checkbox is labelled "Mark <home> vs <away> as done" for screen readers.
 
@@ -479,7 +479,7 @@ CI (`.github/workflows/ci.yml`, `backend` job) runs the whole suite on every pul
 
 - `setup.ts` starts the MSW server when it is imported, not in `beforeAll`: `lib/api.ts`'s openapi-fetch client keeps the `fetch` it finds when it loads, so MSW must patch `fetch` first. A request with no handler fails the test (`onUnhandledFrame: 'error'`). After each test it unmounts, resets the handlers and clears `localStorage`.
 - `server.ts` has the server (no default handlers: each test declares the responses it expects with `server.use()`), `API` (the made-up `NEXT_PUBLIC_API_URL` from `vitest.config.mts`), `makeMatch()` (a made-up `GET /matches` item) and `signIn()` (a saved token and a `GET /users/me` that accepts only it). `TokenProbe.tsx` shows the context's `token`, `hideScores` and `isLoadingSettings`.
-- `MatchCard.test.tsx` covers the optimistic tick (the box is ticked while the request is held, and posts `is_done=true` to `/matches/<external_id>/status`), the revert on a `500`, the revert and sign-out on a `401`, and a revealed score hidden again when "Hide Scores" is turned back on.
+- `MatchCard.test.tsx` covers the optimistic tick (the box is ticked while the request is held, and posts `is_done=true` to `/matches/<external_id>/status`), the revert on a `500`, the revert and sign-out on a `401`, a revealed score hidden again when "Hide Scores" is turned back on, and the full team name shown and used in the label when the short name is missing.
 - `UserLogin.test.tsx` covers sign-up (`POST /users`, then `POST /token` as a form, then `GET /users/me`, ending signed in), the user's "Hide Scores" setting loaded after sign-in, and a `422` `detail` shown with the user still signed out.
 - `UserContext.test.tsx` covers a saved token kept with `hide_scores` loaded, a `401` from `/users/me` signing out, no request without a saved token, another tab signing out, a second user's settings not mixed with the first's while they load, and a failed settings save for the previous token neither overwriting the next user's settings nor signing them out.
 - `page.test.tsx` covers "Hide Completed": one `GET /matches?hide_done=true`, the done match hidden, and a match ticked done while it's on disappearing at once.
