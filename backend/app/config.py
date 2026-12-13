@@ -4,6 +4,7 @@ Application settings, read once from environment variables and `backend/.env`.
 Everything configurable goes through `Settings`. Code reads it with `get_settings()`;
 routes take it as a dependency (`Depends(get_settings)`) so tests can override it.
 """
+
 import os
 from functools import lru_cache
 from pathlib import Path

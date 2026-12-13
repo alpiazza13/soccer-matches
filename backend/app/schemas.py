@@ -9,52 +9,62 @@ from pydantic import EmailStr
 # optional although every response has it. Validation is unchanged: the default still applies.
 RESPONSE_SCHEMA = ConfigDict(json_schema_serialization_defaults_required=True)
 
+
 class TeamSchema(BaseModel):
     """Data structure for Teams."""
+
     id: int = Field(alias=Team.external_id.key)
     name: str
-    short_name: str| None = None
-    tla: str| None = None
+    short_name: str | None = None
+    tla: str | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
+
 class CompetitionSchema(BaseModel):
     """Data structure for Competitions."""
+
     id: int = Field(alias=Competition.external_id.key)
     name: str
     code: str
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
+
 class ScoreValues(BaseModel):
     """Sub-structure for actual score numbers."""
+
     home: int | None = None
     away: int | None = None
-    model_config = ConfigDict(from_attributes=True, extra='allow', **RESPONSE_SCHEMA)
+    model_config = ConfigDict(from_attributes=True, extra="allow", **RESPONSE_SCHEMA)
+
 
 class ScoreSchema(BaseModel):
     """Structured score data with 'extra=allow' for API flexibility."""
+
     winner: str | None = None
     duration: str
     fullTime: ScoreValues
     halfTime: ScoreValues | None = None
 
     # if the API adds new fields, Pydantic will still accept them in _extract_match_info and store them in the object
-    model_config = ConfigDict(from_attributes=True, extra='allow', **RESPONSE_SCHEMA)
+    model_config = ConfigDict(from_attributes=True, extra="allow", **RESPONSE_SCHEMA)
+
 
 class MatchSchema(BaseModel):
     """
-    The master structure for a Match. 
+    The master structure for a Match.
     Nests Team and Competition schemas for full type-safety.
     """
-    match_id: int = Field(alias=Match.external_id.key) # use external_id from DB as match_id
+
+    match_id: int = Field(alias=Match.external_id.key)  # use external_id from DB as match_id
     status: str
     utc_date: datetime
     home_team: TeamSchema
     away_team: TeamSchema
     competition: CompetitionSchema
     score: ScoreSchema
-    is_done: bool = False 
+    is_done: bool = False
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
 
@@ -84,28 +94,34 @@ class UserMatchResponse(BaseModel):
 
     model_config = ConfigDict()
 
+
 class UserSettingsUpdate(BaseModel):
     hide_scores: bool
 
+
 class MessageResponse(BaseModel):
     """A response that carries only a human-readable message."""
+
     message: str
 
 
 class ErrorDetail(BaseModel):
     """FastAPI's body for an `HTTPException`, e.g. `{"detail": "Incorrect email or password"}`.
     Only used to document error responses in OpenAPI."""
+
     detail: str
 
 
 class SyncTriggerResponse(BaseModel):
     """Result of `POST /api/matches/sync`."""
+
     success: bool
     message: str
 
 
 class SyncStatusResponse(BaseModel):
     """Result of `GET /api/matches/sync/status`."""
+
     last_run_at: datetime | None
     is_fresh: bool
     # IN_PROGRESS, SUCCESS, PARTIAL (some matches skipped) or FAILED; None if no sync has run.

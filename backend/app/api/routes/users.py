@@ -1,4 +1,5 @@
 """Account routes: sign-up, login, profile, deletion and settings."""
+
 from typing import Annotated
 
 from datetime import timedelta
@@ -11,7 +12,14 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import CurrentUser, DbSession
 from app.config import Settings, get_settings
 from app.models import User as UserModel
-from app.schemas import ErrorDetail, MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
+from app.schemas import (
+    ErrorDetail,
+    MessageResponse,
+    Token,
+    UserCreate,
+    UserResponse,
+    UserSettingsUpdate,
+)
 from app.services import login_attempts
 from app.utils.security import create_access_token, hash_password, verify_and_update_password
 from app.utils.time_provider import DatetimeProvider, get_utc_clock

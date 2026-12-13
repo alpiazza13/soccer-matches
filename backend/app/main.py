@@ -58,7 +58,7 @@ app.include_router(sync.router)
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
     """
-    Overrides the default 422 error response to provide a 
+    Overrides the default 422 error response to provide a
     cleaner message for the frontend.
     """
     errors = exc.errors()
@@ -67,7 +67,7 @@ async def validation_exception_handler(request, exc):
 
     # Grab the first error in the list
     first_error = errors[0]
-    
+
     # field name is usually the last item in the 'loc' tuple (e.g., 'email' or 'password')
     field = str(first_error.get("loc", ["field"])[-1])
     msg = first_error.get("msg", "Invalid value")
@@ -84,9 +84,9 @@ async def validation_exception_handler(request, exc):
     )
 
 
-
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="127.0.0.1", port=8000)
 
 # Standardize the Mangum handler wrapper for AWS Lambda execution

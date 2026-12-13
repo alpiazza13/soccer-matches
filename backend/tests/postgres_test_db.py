@@ -9,6 +9,7 @@ The session fixture in `conftest.py` drops every table, so:
 
 Error messages never include the URL: it may hold a password.
 """
+
 import hashlib
 import re
 import subprocess
@@ -27,8 +28,11 @@ PREFIX = "test_"
 def check_local_url(url: str) -> URL:
     """Parse `url` and refuse anything but a Postgres on a local host."""
     return check_local_postgres_url(
-        url, setting="TEST_DATABASE_URL", allowed_hosts=LOCAL_HOSTS,
-        why="the tests drop every table", postgres_hint="; unset it to use SQLite",
+        url,
+        setting="TEST_DATABASE_URL",
+        allowed_hosts=LOCAL_HOSTS,
+        why="the tests drop every table",
+        postgres_hint="; unset it to use SQLite",
     )
 
 

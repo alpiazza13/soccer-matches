@@ -2,6 +2,7 @@
 Tests for app.config: how settings are loaded, CORS from settings, and that the
 scheduled job and Alembic keep working (or refusing) with only what they're given.
 """
+
 import sys
 from pathlib import Path
 
@@ -58,6 +59,7 @@ def env_file(tmp_path, clean_env):
 
 # --- .env loading -----------------------------------------------------------
 
+
 def test_env_file_is_backend_dotenv_whatever_the_cwd():
     assert config.ENV_FILE == BACKEND_DIR / ".env"
 
@@ -102,6 +104,7 @@ def test_get_settings_is_cached(clean_env):
 
 # --- values -------------------------------------------------------------------
 
+
 def test_defaults(clean_env):
     settings = Settings()
     assert settings.database_url == "sqlite:///./soccer_tracker.db"
@@ -137,7 +140,10 @@ def test_login_limits_out_of_range_are_refused(clean_env, fields):
         Settings(**fields)
 
 
-@pytest.mark.parametrize("env, expected", [("production", True), ("Production", True), ("local", False), ("development", False)])
+@pytest.mark.parametrize(
+    "env, expected",
+    [("production", True), ("Production", True), ("local", False), ("development", False)],
+)
 def test_use_lambda_for_sync(clean_env, env, expected):
     clean_env.setenv("ENV", env)
     assert Settings().use_lambda_for_sync is expected
@@ -162,6 +168,7 @@ def test_is_set_tells_configured_from_default(env_file, clean_env):
 
 
 # --- CORS ---------------------------------------------------------------------
+
 
 def _preflight(client: TestClient, origin: str):
     return client.options(
@@ -204,13 +211,16 @@ def test_no_catch_all_options_route():
 
 # --- processes that start with only some variables ------------------------------
 
+
 def test_weekly_query_runs_with_only_database_url(tmp_path):
     """Mirrors .github/workflows/weekly-query.yml: run from the repo root with only
     DATABASE_URL set; no SECRET_KEY, no football token, no .env."""
     db_url = f"sqlite:///{tmp_path / 'weekly.db'}"
     Base.metadata.create_all(create_engine(db_url))
 
-    result = _run([sys.executable, "backend/app/scripts/weekly_query.py"], {"DATABASE_URL": db_url}, REPO_ROOT)
+    result = _run(
+        [sys.executable, "backend/app/scripts/weekly_query.py"], {"DATABASE_URL": db_url}, REPO_ROOT
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Total Matches Stored : 0" in result.stdout
@@ -218,7 +228,11 @@ def test_weekly_query_runs_with_only_database_url(tmp_path):
 
 
 def test_weekly_query_imports_with_only_database_url():
-    result = _run([sys.executable, "-c", "import app.scripts.weekly_query"], {"DATABASE_URL": "sqlite://"}, BACKEND_DIR)
+    result = _run(
+        [sys.executable, "-c", "import app.scripts.weekly_query"],
+        {"DATABASE_URL": "sqlite://"},
+        BACKEND_DIR,
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -246,7 +260,11 @@ def test_empty_database_url_fails_clearly(args, cwd):
 
 
 def test_security_still_fails_fast_without_secret_key():
-    result = _run([sys.executable, "-c", "import app.utils.security"], {"DATABASE_URL": "sqlite://"}, BACKEND_DIR)
+    result = _run(
+        [sys.executable, "-c", "import app.utils.security"],
+        {"DATABASE_URL": "sqlite://"},
+        BACKEND_DIR,
+    )
     assert result.returncode != 0
     assert "SECRET_KEY is not set" in result.stderr
 

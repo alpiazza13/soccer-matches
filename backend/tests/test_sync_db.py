@@ -10,78 +10,87 @@ from app.schemas import CompetitionSchema, MatchSchema, ScoreSchema, ScoreValues
 from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.scripts import sync_db
 
+
 def test_get_sync_start_date_empty_db(db_session):
     result = get_sync_start_date(db_session)
     assert result == DEFAULT_SYNC_START_DATE
 
+
 def test_get_sync_start_date_with_existing_match(db_session):
     """Counts back from the latest match, not the first one inserted."""
     latest_match_date = datetime(2026, 1, 15)
-    db_session.add_all([
-        Match(external_id=910001, utc_date=latest_match_date),
-        Match(external_id=910002, utc_date=datetime(2025, 6, 1)),
-    ])
+    db_session.add_all(
+        [
+            Match(external_id=910001, utc_date=latest_match_date),
+            Match(external_id=910002, utc_date=datetime(2025, 6, 1)),
+        ]
+    )
     db_session.flush()
     result = get_sync_start_date(db_session)
 
     expected_date = (latest_match_date - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
     assert result == expected_date
 
+
 def test_upsert_competition_success(mock_db, sample_competition):
     upsert_competition(mock_db, sample_competition)
     assert mock_db.execute.call_count == 1
-    
+
     call_args = mock_db.execute.call_args[0][0]
     inserted_values = call_args.compile().params
-    assert inserted_values['id'] == sample_competition.id
-    assert inserted_values['name'] == sample_competition.name
-    assert inserted_values['code'] == sample_competition.code
+    assert inserted_values["id"] == sample_competition.id
+    assert inserted_values["name"] == sample_competition.name
+    assert inserted_values["code"] == sample_competition.code
 
 
 def test_upsert_competition_fail(mock_db, sample_competition):
     mock_db.execute.side_effect = SQLAlchemyError("Database connection lost")
     with pytest.raises(SQLAlchemyError) as excinfo:
         upsert_competition(mock_db, sample_competition)
-    
+
     assert "Database connection lost" in str(excinfo.value)
     assert mock_db.execute.call_count == 1
+
 
 def test_upsert_competition_statement_structure(mock_db, sample_competition):
     upsert_competition(mock_db, sample_competition)
     stmt = mock_db.execute.call_args[0][0]
     compiled_stmt = str(stmt.compile(dialect=postgresql.dialect()))
-    
+
     assert "INSERT INTO competitions" in compiled_stmt
     assert "ON CONFLICT (external_id) DO UPDATE SET" in compiled_stmt
     assert "name =" in compiled_stmt
     assert "code =" in compiled_stmt
 
+
 def test_upsert_team_success(mock_db, sample_team):
     upsert_team(mock_db, sample_team)
     assert mock_db.execute.call_count == 1
-    
+
     call_args = mock_db.execute.call_args[0][0]
     inserted_values = call_args.compile().params
-    
-    assert inserted_values['id'] == sample_team.id
-    assert inserted_values['name'] == sample_team.name
-    assert inserted_values['short_name'] == sample_team.short_name
-    assert inserted_values['tla'] == sample_team.tla
+
+    assert inserted_values["id"] == sample_team.id
+    assert inserted_values["name"] == sample_team.name
+    assert inserted_values["short_name"] == sample_team.short_name
+    assert inserted_values["tla"] == sample_team.tla
+
 
 def test_upsert_team_fail(mock_db, sample_team):
     mock_db.execute.side_effect = SQLAlchemyError("Connection Timeout")
-    
+
     with pytest.raises(SQLAlchemyError) as excinfo:
         upsert_team(mock_db, sample_team)
-    
+
     assert "Connection Timeout" in str(excinfo.value)
     assert mock_db.execute.call_count == 1
+
 
 def test_upsert_team_statement_structure(mock_db, sample_team):
     upsert_team(mock_db, sample_team)
     stmt = mock_db.execute.call_args[0][0]
     compiled_stmt = str(stmt.compile(dialect=postgresql.dialect()))
-    
+
     assert "INSERT INTO teams" in compiled_stmt
     assert "ON CONFLICT (external_id) DO UPDATE SET" in compiled_stmt
     assert "short_name =" in compiled_stmt
@@ -96,12 +105,12 @@ def test_upsert_match_success(mock_db, sample_match):
     call_args = mock_db.execute.call_args[0][0]
     inserted_values = call_args.compile().params
 
-    assert inserted_values['external_id'] == m.match_id
-    assert inserted_values['status'] == m.status
-    assert inserted_values['home_team_id'] == m.home_team.id
-    assert inserted_values['away_team_id'] == m.away_team.id
-    assert inserted_values['competition_id'] == m.competition.id
-    assert inserted_values['score'] == m.score.model_dump()
+    assert inserted_values["external_id"] == m.match_id
+    assert inserted_values["status"] == m.status
+    assert inserted_values["home_team_id"] == m.home_team.id
+    assert inserted_values["away_team_id"] == m.away_team.id
+    assert inserted_values["competition_id"] == m.competition.id
+    assert inserted_values["score"] == m.score.model_dump()
 
 
 def test_upsert_match_fail(mock_db, sample_match):
@@ -125,43 +134,49 @@ def test_upsert_match_statement_structure(mock_db, sample_match):
     assert "utc_date =" in compiled_stmt
     assert "score =" in compiled_stmt
 
-@pytest.mark.parametrize("event, expected_source", [
-    (None, "local_script"),
-    ({"source": "aws.events"}, "scheduled"),
-    ({"source": "manual"}, "manual"),
-    ({"source": "custom_ui_button"}, "custom_ui_button"),
-    ({}, "manual"), 
-])
+
+@pytest.mark.parametrize(
+    "event, expected_source",
+    [
+        (None, "local_script"),
+        ({"source": "aws.events"}, "scheduled"),
+        ({"source": "manual"}, "manual"),
+        ({"source": "custom_ui_button"}, "custom_ui_button"),
+        ({}, "manual"),
+    ],
+)
 def test_sync_data_event_routing(monkeypatch, event, expected_source):
     mock_db = MagicMock()
     monkeypatch.setattr(sync_db, "SessionLocal", lambda: mock_db)
-    
+
     mock_perform_sync = MagicMock()
     monkeypatch.setattr(sync_db, "perform_sync", mock_perform_sync)
-    
+
     # Execute the wrapper
     sync_db.sync_data(event=event, context=None)
-    
+
     # Verify the correct source was passed down
     mock_perform_sync.assert_called_once_with(mock_db, source=expected_source)
-    
+
     # Verify the DB connection was closed
     mock_db.close.assert_called_once()
+
 
 def test_sync_data_handles_exception(monkeypatch):
     mock_db = MagicMock()
     monkeypatch.setattr(sync_db, "SessionLocal", lambda: mock_db)
-    
+
     # Force perform_sync to crash
     mock_perform_sync = MagicMock(side_effect=Exception("Unexpected crash"))
     monkeypatch.setattr(sync_db, "perform_sync", mock_perform_sync)
-    
+
     # Execute (should not raise an exception because of the try/except block)
     sync_db.sync_data(event=None)
-    
+
     # Verify it rolled back and closed gracefully
     mock_db.rollback.assert_called_once()
     mock_db.close.assert_called_once()
+
 
 def test_perform_sync_logic(monkeypatch, mock_db, sample_match):
     # Mock the API client and date logic
@@ -169,9 +184,10 @@ def test_perform_sync_logic(monkeypatch, mock_db, sample_match):
     client.fetch_all_matches.return_value = ([sample_match], 1)
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     monkeypatch.setattr(sync_db, "get_sync_start_date", lambda db: "2026-01-01")
-    
+
     # Mock sync service functions
     from app.services import sync_service
+
     monkeypatch.setattr(sync_service, "get_sync_freshness", lambda db, key: False)
     monkeypatch.setattr(sync_service, "update_sync_metadata", MagicMock())
 
@@ -190,88 +206,93 @@ def test_perform_sync_logic(monkeypatch, mock_db, sample_match):
     upsert_comp.assert_called_once()
     mock_db.commit.assert_called_once()
 
+
 def test_perform_sync_does_not_close_db(monkeypatch, mock_db):
     # Setup minimal mocks to let perform_sync run
     client = MagicMock()
     client.fetch_all_matches.return_value = ([], 0)
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
-    
+
     # Mock sync service functions
     from app.services import sync_service
+
     monkeypatch.setattr(sync_service, "get_sync_freshness", lambda db, key: False)
     monkeypatch.setattr(sync_service, "update_sync_metadata", MagicMock())
-    
+
     sync_db.perform_sync(mock_db)
-    
+
     # Ensure close was never called inside the unit
     assert mock_db.close.call_count == 0
+
 
 def test_perform_sync_skips_when_fresh(monkeypatch, mock_db):
     """Verify perform_sync returns early if data is already fresh."""
     from app.services import sync_service
-    
+
     mock_client = MagicMock()
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: mock_client)
-    
+
     # Mock get_sync_freshness to return True (data is fresh)
     monkeypatch.setattr(sync_service, "get_sync_freshness", lambda db, key: True)
     mock_update = MagicMock()
     monkeypatch.setattr(sync_service, "update_sync_metadata", mock_update)
-    
+
     # Execute
     sync_db.perform_sync(mock_db)
-    
+
     # Verify API client was never called (early return)
     mock_client.fetch_all_matches.assert_not_called()
     # Verify no commit happened
     mock_db.commit.assert_not_called()
 
+
 def test_perform_sync_updates_status_on_success(monkeypatch, mock_db, sample_match):
     """Verify perform_sync updates metadata status to SUCCESS on completion."""
     from app.services import sync_service
-    
+
     client = MagicMock()
     client.fetch_all_matches.return_value = ([sample_match], 1)
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     monkeypatch.setattr(sync_db, "get_sync_start_date", lambda db: "2026-01-01")
-    
+
     mock_update = MagicMock()
     monkeypatch.setattr(sync_service, "get_sync_freshness", lambda db, key: False)
     monkeypatch.setattr(sync_service, "update_sync_metadata", mock_update)
-    
+
     # Mock upsert functions
     monkeypatch.setattr(sync_db, "upsert_competition", MagicMock())
     monkeypatch.setattr(sync_db, "upsert_team", MagicMock())
     monkeypatch.setattr(sync_db, "upsert_match", MagicMock())
-    
+
     # Execute
     sync_db.perform_sync(mock_db)
-    
+
     # Verify update_sync_metadata was called with IN_PROGRESS at start
     assert mock_update.call_count >= 2  # At least IN_PROGRESS and SUCCESS
     # Check the final call is SUCCESS
     final_call_args = mock_update.call_args_list[-1]
     assert "SUCCESS" in final_call_args[0] or final_call_args[1].get("status") == "SUCCESS"
 
+
 def test_perform_sync_updates_status_on_failure(monkeypatch, mock_db):
     """Verify perform_sync updates metadata status to FAILED on error."""
     from app.services import sync_service
-    
+
     client = MagicMock()
     client.fetch_all_matches.side_effect = Exception("API Error")
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     monkeypatch.setattr(sync_db, "get_sync_start_date", lambda db: "2026-01-01")
-    
+
     mock_update = MagicMock()
     monkeypatch.setattr(sync_service, "get_sync_freshness", lambda db, key: False)
     monkeypatch.setattr(sync_service, "update_sync_metadata", mock_update)
-    
+
     # Execute (should not raise, just handle gracefully)
     sync_db.perform_sync(mock_db)
-    
+
     # Verify rollback was called
     mock_db.rollback.assert_called_once()
-    
+
     # Verify update_sync_metadata was called with FAILED status
     final_call_args = mock_update.call_args_list[-1]
     assert "FAILED" in final_call_args[0] or final_call_args[1].get("status") == "FAILED"
@@ -294,11 +315,17 @@ def test_upsert_match_twice_updates_instead_of_duplicating(db_session, sample_ma
     first_id = first.id
 
     # The same match a week later: the API now reports a different score and status.
-    later = sample_match.model_copy(update={
-        "status": "AWARDED",
-        "score": ScoreSchema(winner="AWAY_TEAM", duration="REGULAR",
-                             fullTime=ScoreValues(home=0, away=3), halfTime=ScoreValues(home=0, away=0)),
-    })
+    later = sample_match.model_copy(
+        update={
+            "status": "AWARDED",
+            "score": ScoreSchema(
+                winner="AWAY_TEAM",
+                duration="REGULAR",
+                fullTime=ScoreValues(home=0, away=3),
+                halfTime=ScoreValues(home=0, away=0),
+            ),
+        }
+    )
     _upsert_all(db_session, later)
     db_session.commit()
     db_session.expire_all()
@@ -314,7 +341,9 @@ def test_upsert_match_twice_updates_instead_of_duplicating(db_session, sample_ma
 def test_upsert_team_and_competition_twice_updates_names(db_session, sample_match):
     _upsert_all(db_session, sample_match)
     renamed_team = sample_match.home_team.model_copy(update={"name": "Home United", "tla": "HMU"})
-    renamed_comp = sample_match.competition.model_copy(update={"name": "Premier League 2", "code": "PL2"})
+    renamed_comp = sample_match.competition.model_copy(
+        update={"name": "Premier League 2", "code": "PL2"}
+    )
     upsert_team(db_session, renamed_team)
     upsert_competition(db_session, renamed_comp)
     db_session.commit()
@@ -332,12 +361,22 @@ def test_upsert_team_and_competition_twice_updates_names(db_session, sample_matc
 # Only Postgres showed the bug (#7): there, one failed statement aborts the whole transaction,
 # so every other match was lost and the sync still recorded SUCCESS.
 def _match(match_id, home_id, away_id, competition_id=2001, **changes):
-    score = ScoreSchema(winner="HOME_TEAM", duration="REGULAR",
-                        fullTime=ScoreValues(home=2, away=1), halfTime=ScoreValues(home=1, away=0))
+    score = ScoreSchema(
+        winner="HOME_TEAM",
+        duration="REGULAR",
+        fullTime=ScoreValues(home=2, away=1),
+        halfTime=ScoreValues(home=1, away=0),
+    )
     m = MatchSchema(
-        match_id=match_id, status="FINISHED", utc_date=datetime(2026, 1, 10, 15, 0),
-        home_team=TeamSchema(id=home_id, name=f"Team {home_id}", short_name=f"T{home_id}", tla="TTT"),
-        away_team=TeamSchema(id=away_id, name=f"Team {away_id}", short_name=f"T{away_id}", tla="TTT"),
+        match_id=match_id,
+        status="FINISHED",
+        utc_date=datetime(2026, 1, 10, 15, 0),
+        home_team=TeamSchema(
+            id=home_id, name=f"Team {home_id}", short_name=f"T{home_id}", tla="TTT"
+        ),
+        away_team=TeamSchema(
+            id=away_id, name=f"Team {away_id}", short_name=f"T{away_id}", tla="TTT"
+        ),
         competition=CompetitionSchema(id=competition_id, name=f"Comp {competition_id}", code="CMP"),
         score=score,
     )
@@ -370,7 +409,7 @@ def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkey
     meta = _run_sync(db_session, monkeypatch, matches)
 
     assert _stored_match_ids(db_session) == [1001, 1003]  # before and after the bad one
-    assert _stored_team_ids(db_session) == [1, 2, 5, 6]   # 1002's home team (3) rolled back with it
+    assert _stored_team_ids(db_session) == [1, 2, 5, 6]  # 1002's home team (3) rolled back with it
     assert meta.status == "PARTIAL"
     assert meta.last_error.startswith("Skipped 1 of 3 matches: [1002]")
     assert "1002" in meta.last_error and "name" in meta.last_error  # the first error, briefly
@@ -391,7 +430,9 @@ def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monke
 
 
 def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch):
-    matches = [_match(3000 + i, 10 + i, 20 + i, utc_date=None) for i in range(3)] + [_match(3100, 1, 2)]
+    matches = [_match(3000 + i, 10 + i, 20 + i, utc_date=None) for i in range(3)] + [
+        _match(3100, 1, 2)
+    ]
 
     meta = _run_sync(db_session, monkeypatch, matches)
 
@@ -411,11 +452,17 @@ def test_perform_sync_clean_run_records_success(db_session, monkeypatch, capsys)
 
 def test_skipped_summary_names_every_match_and_the_first_error_line():
     skipped = [(1, ValueError("bad name\n[SQL: INSERT ...]")), (2, ValueError("other"))]
-    assert sync_db.skipped_summary(skipped, 5) == "Skipped 2 of 5 matches: [1, 2]. First error (1): bad name"
+    assert (
+        sync_db.skipped_summary(skipped, 5)
+        == "Skipped 2 of 5 matches: [1, 2]. First error (1): bad name"
+    )
 
 
 def test_skipped_summary_error_without_message_uses_its_type():
-    assert sync_db.skipped_summary([(7, KeyError())], 1) == "Skipped 1 of 1 matches: [7]. First error (7): KeyError"
+    assert (
+        sync_db.skipped_summary([(7, KeyError())], 1)
+        == "Skipped 1 of 1 matches: [7]. First error (7): KeyError"
+    )
 
 
 def test_skipped_summary_is_capped():

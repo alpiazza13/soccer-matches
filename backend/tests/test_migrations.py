@@ -5,6 +5,7 @@ SQLite always (a file in tmp_path); Postgres too when the run uses one
 database's name>` on the same local server, created fresh and dropped after
 each test. Never `backend/.env`.
 """
+
 import hashlib
 
 import pytest
@@ -72,28 +73,34 @@ def test_unique_user_match_migration_dedupes_upgrades_and_downgrades(migrations_
 
     engine = create_engine(migrations_db_url)
     with engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO users (id, email, hashed_password, is_active, is_verified, hide_scores) VALUES "
-            "(1, 'a@example.com', 'x', true, false, false), (2, 'b@example.com', 'x', true, false, false)"
-        ))
-        conn.execute(text(
-            "INSERT INTO matches (id, external_id, utc_date) VALUES "
-            "(1, 101, '2026-01-01 12:00:00'), (2, 102, '2026-01-02 12:00:00')"
-        ))
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, hashed_password, is_active, is_verified, hide_scores) VALUES "
+                "(1, 'a@example.com', 'x', true, false, false), (2, 'b@example.com', 'x', true, false, false)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO matches (id, external_id, utc_date) VALUES "
+                "(1, 101, '2026-01-01 12:00:00'), (2, 102, '2026-01-02 12:00:00')"
+            )
+        )
         # User 1 has three rows for match 1 (ids 1, 2, 3); the highest id must survive.
-        conn.execute(text(
-            "INSERT INTO user_matches (id, user_id, match_id, is_done) VALUES "
-            "(1, 1, 1, false), (2, 1, 1, false), (3, 1, 1, true), (4, 2, 1, false), (5, 1, 2, true)"
-        ))
+        conn.execute(
+            text(
+                "INSERT INTO user_matches (id, user_id, match_id, is_done) VALUES "
+                "(1, 1, 1, false), (2, 1, 1, false), (3, 1, 1, true), (4, 2, 1, false), (5, 1, 2, true)"
+            )
+        )
     engine.dispose()
 
     alembic(migrations_db_url, "upgrade", "head")
 
     engine = create_engine(migrations_db_url)
     with engine.connect() as conn:
-        rows = conn.execute(text(
-            "SELECT id, user_id, match_id, is_done FROM user_matches ORDER BY id"
-        )).all()
+        rows = conn.execute(
+            text("SELECT id, user_id, match_id, is_done FROM user_matches ORDER BY id")
+        ).all()
     engine.dispose()
     assert [tuple(r) for r in rows] == [(3, 1, 1, True), (4, 2, 1, False), (5, 1, 2, True)]
 
@@ -128,16 +135,19 @@ def test_login_attempts_migration_upgrades_and_downgrades(migrations_db_url):
 
     alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
     assert login_attempts_schema(migrations_db_url) == (
-        True, {"ix_login_attempts_email_attempted_at", "ix_login_attempts_attempted_at"}
+        True,
+        {"ix_login_attempts_email_attempted_at", "ix_login_attempts_attempted_at"},
     )
 
     engine = create_engine(migrations_db_url)
     with engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO login_attempts (email, ip, attempted_at) VALUES "
-            "('a@example.com', '203.0.113.7', '2026-12-11 10:00:00+00:00'), "
-            "('a@example.com', NULL, '2026-12-11 10:01:00+00:00')"
-        ))
+        conn.execute(
+            text(
+                "INSERT INTO login_attempts (email, ip, attempted_at) VALUES "
+                "('a@example.com', '203.0.113.7', '2026-12-11 10:00:00+00:00'), "
+                "('a@example.com', NULL, '2026-12-11 10:01:00+00:00')"
+            )
+        )
     engine.dispose()
 
     alembic(migrations_db_url, "downgrade", UNIQUE_USER_MATCH)

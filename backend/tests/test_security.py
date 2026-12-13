@@ -1,4 +1,5 @@
 """Unit tests for app/utils/security.py: pwdlib hashing and PyJWT tokens."""
+
 import logging
 from datetime import datetime, timedelta, timezone
 

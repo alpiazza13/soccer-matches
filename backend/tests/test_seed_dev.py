@@ -1,4 +1,5 @@
 """app.scripts.seed_dev: its local-only guard, the made-up data, re-runs, and the app listing it."""
+
 from datetime import datetime, timezone
 
 import pytest
@@ -19,7 +20,9 @@ def clock() -> MockDatetimeProvider:
 
 
 def counts(db) -> tuple[int, int, int]:
-    return tuple(db.scalar(select(func.count()).select_from(model)) for model in (Competition, Team, Match))
+    return tuple(
+        db.scalar(select(func.count()).select_from(model)) for model in (Competition, Team, Match)
+    )
 
 
 @pytest.mark.parametrize(
@@ -52,9 +55,14 @@ def test_check_seed_url_accepts_local_hosts(host):
 
 def test_main_refuses_before_connecting(monkeypatch):
     """The guard runs on the configured URL first, e.g. a `backend/.env` that points elsewhere."""
-    monkeypatch.setattr(seed_dev, "get_settings",
-                        lambda: Settings(database_url="postgresql://u:pw@db.example.supabase.co:5432/postgres"))
-    monkeypatch.setattr(seed_dev, "create_engine", lambda *a, **k: pytest.fail("connected before checking"))
+    monkeypatch.setattr(
+        seed_dev,
+        "get_settings",
+        lambda: Settings(database_url="postgresql://u:pw@db.example.supabase.co:5432/postgres"),
+    )
+    monkeypatch.setattr(
+        seed_dev, "create_engine", lambda *a, **k: pytest.fail("connected before checking")
+    )
     with pytest.raises(RuntimeError, match="local Postgres"):
         main()
 
@@ -84,8 +92,9 @@ def test_seed_inserts_made_up_data(db_session, clock):
 def test_seed_twice_updates_instead_of_adding(db_session, clock):
     seed(db_session, clock)
     db_session.flush()
-    before = db_session.execute(select(Match.external_id, Match.utc_date, Match.score)
-                                .order_by(Match.external_id)).all()
+    before = db_session.execute(
+        select(Match.external_id, Match.utc_date, Match.score).order_by(Match.external_id)
+    ).all()
 
     clock.set_datetime(NOW.replace(hour=23))  # later the same day: nothing changes
     seed(db_session, clock)
@@ -93,8 +102,12 @@ def test_seed_twice_updates_instead_of_adding(db_session, clock):
     db_session.expire_all()
 
     assert counts(db_session) == (2, 12, 30)
-    assert db_session.execute(select(Match.external_id, Match.utc_date, Match.score)
-                              .order_by(Match.external_id)).all() == before
+    assert (
+        db_session.execute(
+            select(Match.external_id, Match.utc_date, Match.score).order_by(Match.external_id)
+        ).all()
+        == before
+    )
 
 
 def test_seed_next_day_moves_the_dates(db_session, clock):

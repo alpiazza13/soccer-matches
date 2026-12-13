@@ -1,4 +1,5 @@
 """Model column defaults: timestamps are taken when each row is written, not at import."""
+
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -106,18 +107,26 @@ def test_toggle_route_sets_last_updated_only_when_status_changes(
 
     def last_updated() -> datetime:
         db_session.expire_all()
-        row = db_session.scalars(select(UserMatch).where(UserMatch.match_id == persisted_match.id)).one()
+        row = db_session.scalars(
+            select(UserMatch).where(UserMatch.match_id == persisted_match.id)
+        ).one()
         return naive(row.last_updated)
 
     with patch("app.models.datetime") as clock:
         at(clock, T1)
-        assert client_with_db.post(url, params={"is_done": True}, headers=headers).status_code == 200
+        assert (
+            client_with_db.post(url, params={"is_done": True}, headers=headers).status_code == 200
+        )
         assert last_updated() == naive(T1)
 
         at(clock, T2)
-        assert client_with_db.post(url, params={"is_done": True}, headers=headers).status_code == 200
+        assert (
+            client_with_db.post(url, params={"is_done": True}, headers=headers).status_code == 200
+        )
         assert last_updated() == naive(T1)
 
         at(clock, T3)
-        assert client_with_db.post(url, params={"is_done": False}, headers=headers).status_code == 200
+        assert (
+            client_with_db.post(url, params={"is_done": False}, headers=headers).status_code == 200
+        )
         assert last_updated() == naive(T3)

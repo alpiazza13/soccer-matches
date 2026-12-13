@@ -1,6 +1,7 @@
 """
 Integration tests for FastAPI endpoints.
 """
+
 import pytest
 from datetime import datetime, timezone
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from app.main import app
 from app.services.football_api import FootballAPIClient
 from tests.conftest import MockTimeProvider, MockDatetimeProvider
 
+
 @pytest.fixture
 def client():
     """Fixture providing a FastAPI test client."""
@@ -17,24 +19,30 @@ def client():
 
 
 @pytest.fixture
-def mock_football_client(api_token: str, mock_http_session: Mock, mock_time_provider: MockTimeProvider, mock_datetime_provider: MockDatetimeProvider, sample_api_response: dict):
+def mock_football_client(
+    api_token: str,
+    mock_http_session: Mock,
+    mock_time_provider: MockTimeProvider,
+    mock_datetime_provider: MockDatetimeProvider,
+    sample_api_response: dict,
+):
     """Fixture providing a mocked FootballAPIClient."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.return_value = sample_api_response
     mock_http_session.get.return_value = mock_response
-    
+
     return FootballAPIClient(
         api_token=api_token,
         http_session=mock_http_session,
         time_provider=mock_time_provider,
-        datetime_provider=mock_datetime_provider
+        datetime_provider=mock_datetime_provider,
     )
 
 
 class TestRootEndpoint:
     """Test suite for root endpoint."""
-    
+
     def test_root_endpoint(self, client: TestClient):
         """Test root endpoint returns API information."""
         response = client.get("/")
@@ -54,7 +62,7 @@ class TestRootEndpoint:
 
 class TestHealthEndpoint:
     """Test suite for health check endpoint."""
-    
+
     def test_health_endpoint(self, client: TestClient):
         """Test health check endpoint."""
         response = client.get("/health")
@@ -81,6 +89,7 @@ def test_matches_endpoint_returns_match(client_with_db, persisted_match, session
     expected_id = persisted_match.external_id
     assert body[0]["external_id"] == expected_id
 
+
 def test_read_matches_with_is_done_status(client_with_db, persisted_match, session_test_user):
     """Verify that the match list correctly reflects the is_done status for a specific user."""
     headers = session_test_user["headers"]
@@ -106,9 +115,10 @@ def test_read_matches_guest_access(client_with_db, persisted_match):
     # With JWT auth required, guest access should be unauthorized
     assert res.status_code == 401
 
+
 def test_read_matches_pagination_and_filtering(client_with_db, persisted_match, session_test_user):
     headers = session_test_user["headers"]
-    
+
     res_limit = client_with_db.get("/matches", params={"limit": 1}, headers=headers)
     assert res_limit.status_code == 200
     assert len(res_limit.json()) == 1
@@ -125,11 +135,15 @@ def test_read_matches_pagination_and_filtering(client_with_db, persisted_match, 
     res_hide = client_with_db.get("/matches", params={"hide_done": True}, headers=headers)
     assert len(res_hide.json()) == 0
 
+
 def test_matches_pagination_offset(client_with_db, persisted_match, session_test_user):
     """Verify that an offset greater than total records returns an empty list."""
-    res = client_with_db.get("/matches", params={"offset": 10}, headers=session_test_user["headers"])
+    res = client_with_db.get(
+        "/matches", params={"offset": 10}, headers=session_test_user["headers"]
+    )
     assert res.status_code == 200
     assert res.json() == []
+
 
 @pytest.mark.parametrize(
     "params, field",
@@ -158,16 +172,15 @@ def test_matches_accepts_pagination_bounds(client_with_db, persisted_match, sess
 
 
 class TestValidationErrorHandler:
-
     def test_validation_error_handler_formats_cleanly(self, client_with_db, user_payload):
         """
-        Verify that the custom exception handler in main.py 
+        Verify that the custom exception handler in main.py
         transforms raw Pydantic errors into a clean string.
         """
         # 1. Test invalid email format
         payload = user_payload(email="not-an-email", password="password123")
         res = client_with_db.post("/users", json=payload)
-        
+
         assert res.status_code == 422
         # Verify the handler's custom string is present
         assert res.json()["detail"] == "Please enter a valid email address."
@@ -175,7 +188,7 @@ class TestValidationErrorHandler:
         # 2. Test a generic Pydantic error (short password)
         payload_short = user_payload(email="valid@test.com", password="123")
         res_short = client_with_db.post("/users", json=payload_short)
-        
+
         assert res_short.status_code == 422
         # Verify it uses the "Invalid field: msg" format
         assert "Invalid password" in res_short.json()["detail"]
@@ -183,7 +196,7 @@ class TestValidationErrorHandler:
     def test_empty_request_validation(self, client_with_db):
         res = client_with_db.post("/users", json={})
         assert res.status_code == 422
-        # Should say something like "Invalid email: Field required" 
+        # Should say something like "Invalid email: Field required"
         # based on your current handler logic.
         assert "Invalid" in res.json()["detail"]
 
@@ -202,35 +215,36 @@ class TestSyncEndpoint:
         assert response.status_code == 401
         mock_perform.assert_not_called()
 
-    def test_trigger_sync_direct_execution(self, client_with_db, monkeypatch, session_test_user, override_settings):
+    def test_trigger_sync_direct_execution(
+        self, client_with_db, monkeypatch, session_test_user, override_settings
+    ):
         """Verify the endpoint executes sync directly when ENV is not 'production'."""
         mock_perform = MagicMock()
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
         monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", MagicMock())
         override_settings(env="local")
-        
+
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
-        
+
         assert response.status_code == 200
-        assert response.json() == {
-            "success": True, 
-            "message": "Database synced successfully"
-        }
+        assert response.json() == {"success": True, "message": "Database synced successfully"}
         mock_perform.assert_called_once()
 
-    def test_trigger_sync_lambda_invocation(self, client_with_db, monkeypatch, session_test_user, override_settings):
+    def test_trigger_sync_lambda_invocation(
+        self, client_with_db, monkeypatch, session_test_user, override_settings
+    ):
         """Verify the endpoint invokes Lambda when ENV is 'production'."""
         mock_lambda = MagicMock()
         mock_invoke = MagicMock()
         mock_lambda.invoke = mock_invoke
-        
+
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         override_settings(env="Production", lambda_function_name="test-sync-worker")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
-        
+
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
-        
+
         assert response.status_code == 200
         assert response.json() == {"success": True, "message": "Sync started in the background."}
         mock_invoke.assert_called_once()
@@ -241,37 +255,43 @@ class TestSyncEndpoint:
         mock_perform = MagicMock()
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
         monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
-        
+
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
-        
+
         assert response.status_code == 200
         assert response.json() == {"success": True, "message": "Data is already fresh."}
         mock_perform.assert_not_called()
 
-    def test_trigger_sync_lambda_failure_propagates(self, client_with_db, monkeypatch, session_test_user, override_settings):
+    def test_trigger_sync_lambda_failure_propagates(
+        self, client_with_db, monkeypatch, session_test_user, override_settings
+    ):
         """Verify that Lambda invocation failure is propagated (no fallback)."""
         mock_lambda = MagicMock()
         mock_invoke = MagicMock(side_effect=Exception("Lambda Service Error"))
         mock_lambda.invoke = mock_invoke
-        
+
         mock_update = MagicMock()
-        
+
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         override_settings(env="production")
         monkeypatch.setattr("boto3.client", lambda service: mock_lambda)
         monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", mock_update)
-        
+
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
-        
+
         assert response.status_code == 500
         # Verify metadata was updated with FAILED status
-        mock_update.assert_called_with(ANY, "matches_sync", status="FAILED", error="Lambda Service Error")
+        mock_update.assert_called_with(
+            ANY, "matches_sync", status="FAILED", error="Lambda Service Error"
+        )
 
-    def test_trigger_sync_failure_updates_metadata(self, client_with_db, monkeypatch, session_test_user, override_settings):
+    def test_trigger_sync_failure_updates_metadata(
+        self, client_with_db, monkeypatch, session_test_user, override_settings
+    ):
         """Verify metadata is updated on failure."""
         mock_perform = MagicMock(side_effect=Exception("API Down"))
         mock_update = MagicMock()
-        
+
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
         monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", mock_update)
@@ -283,7 +303,7 @@ class TestSyncEndpoint:
 
         response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
         assert response.status_code == 500
-        
+
         # Verify metadata was updated with FAILED status
         mock_update.assert_called_with(ANY, "matches_sync", status="FAILED", error="API Down")
 
@@ -295,15 +315,17 @@ class TestSyncEndpoint:
         data = response.json()
         assert data == {"last_run_at": None, "is_fresh": False, "status": None}
 
-    def test_get_sync_status_populated(self, client_with_db, monkeypatch, user_payload, auth_headers):
+    def test_get_sync_status_populated(
+        self, client_with_db, monkeypatch, user_payload, auth_headers
+    ):
         """Verify status endpoint returns correct metadata."""
         fixed_now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-        
+
         # Mock the service helpers so we don't depend on DB state
         monkeypatch.setattr("app.api.routes.sync.get_last_sync_time", lambda db, key: fixed_now)
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: True)
         monkeypatch.setattr("app.api.routes.sync.get_last_sync_status", lambda db, key: "SUCCESS")
-        
+
         user_email = client_with_db.post("/users", json=user_payload()).json()["email"]
         response = client_with_db.get("/api/matches/sync/status", headers=auth_headers(user_email))
         assert response.status_code == 200
@@ -314,11 +336,18 @@ class TestSyncEndpoint:
         assert data["is_fresh"] is True
         assert data["status"] == "SUCCESS"
 
-    def test_get_sync_status_reports_partial_without_error_details(self, client_with_db, db_session):
+    def test_get_sync_status_reports_partial_without_error_details(
+        self, client_with_db, db_session
+    ):
         """A sync that skipped matches shows as PARTIAL; last_error is not exposed."""
         from app.services.sync_service import update_sync_metadata
-        update_sync_metadata(db_session, "matches_sync", status="PARTIAL",
-                             error="Skipped 1 of 3 matches: [1002]. First error (1002): ...")
+
+        update_sync_metadata(
+            db_session,
+            "matches_sync",
+            status="PARTIAL",
+            error="Skipped 1 of 3 matches: [1002]. First error (1002): ...",
+        )
         response = client_with_db.get("/api/matches/sync/status")
         assert response.status_code == 200
         data = response.json()
@@ -366,7 +395,9 @@ class TestOpenAPISchemaMatchesResponses:
     def _schemas(client: TestClient) -> dict:
         return client.get("/openapi.json").json()["components"]["schemas"]
 
-    def test_schema_keys_are_the_keys_a_match_response_has(self, client_with_db, persisted_match, session_test_user):
+    def test_schema_keys_are_the_keys_a_match_response_has(
+        self, client_with_db, persisted_match, session_test_user
+    ):
         schemas = self._schemas(client_with_db)
         match = client_with_db.get("/matches", headers=session_test_user["headers"]).json()[0]
 
@@ -374,7 +405,9 @@ class TestOpenAPISchemaMatchesResponses:
             schema = schemas[name]
             # Every key the API sends is in the schema, and every required one is sent.
             assert set(schema["required"]) <= set(body), name
-            assert set(body) <= set(schema["properties"]) or schema.get("additionalProperties"), name
+            assert set(body) <= set(schema["properties"]) or schema.get("additionalProperties"), (
+                name
+            )
 
         check("MatchSchema", match)
         check("TeamSchema", match["home_team"])

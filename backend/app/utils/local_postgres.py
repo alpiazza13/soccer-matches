@@ -4,13 +4,15 @@ Used by the test suite (`tests/postgres_test_db.py`, TEST_DATABASE_URL) and
 `app.scripts.explain_matches` (DATABASE_URL). Error messages never include the
 URL: it may hold a password.
 """
+
 import os
 
 from sqlalchemy.engine import URL, make_url
 
 
-def check_local_postgres_url(url: str, *, setting: str, allowed_hosts: set[str], why: str,
-                             postgres_hint: str = "") -> URL:
+def check_local_postgres_url(
+    url: str, *, setting: str, allowed_hosts: set[str], why: str, postgres_hint: str = ""
+) -> URL:
     """Parse `url` and refuse anything but a Postgres on one of `allowed_hosts`.
 
     `setting` names the variable in the messages; `why` says what the caller would
@@ -30,7 +32,9 @@ def check_local_postgres_url(url: str, *, setting: str, allowed_hosts: set[str],
     # libpq lets the query string (`?host=`, `?hostaddr=`, `?service=`) and the PGHOSTADDR /
     # PGSERVICE variables override the host above, so none of them may be used.
     if parsed.query:
-        raise RuntimeError(f"{setting} must not have a query string (?...): it can change the host.")
+        raise RuntimeError(
+            f"{setting} must not have a query string (?...): it can change the host."
+        )
     for var in ("PGHOSTADDR", "PGSERVICE"):
         if os.environ.get(var):
             raise RuntimeError(f"Unset {var}: it can send the connection to another host.")

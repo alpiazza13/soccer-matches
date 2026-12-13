@@ -1,4 +1,5 @@
 """Sync routes: trigger a match sync, and report when the last one ran."""
+
 import json
 from typing import Annotated
 
@@ -36,10 +37,10 @@ def trigger_sync(
 
         if settings.use_lambda_for_sync:
             # Offload to Lambda for async execution
-            lambda_client = boto3.client('lambda')
+            lambda_client = boto3.client("lambda")
             lambda_client.invoke(
                 FunctionName=settings.lambda_function_name,
-                InvocationType='Event',
+                InvocationType="Event",
                 Payload=json.dumps({"source": "manual_api_trigger"}),
             )
             return SyncTriggerResponse(success=True, message="Sync started in the background.")
@@ -52,7 +53,9 @@ def trigger_sync(
         db.rollback()
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
         print(f"Manual sync failed: {e}")
-        raise HTTPException(status_code=500, detail="Failed to sync with Football API. Check server logs.")
+        raise HTTPException(
+            status_code=500, detail="Failed to sync with Football API. Check server logs."
+        )
 
 
 @router.get("/api/matches/sync/status", response_model=SyncStatusResponse)

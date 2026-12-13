@@ -1,4 +1,5 @@
 """Per-user match state (`user_matches`)."""
+
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 

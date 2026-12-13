@@ -1,6 +1,7 @@
 """
 Time provider utilities for dependency injection to enable testability.
 """
+
 import time
 from datetime import datetime, timezone
 from abc import ABC, abstractmethod
@@ -8,12 +9,12 @@ from abc import ABC, abstractmethod
 
 class TimeProvider(ABC):
     """Abstract base class for time operations."""
-    
+
     @abstractmethod
     def time(self) -> float:
         """Get current time as a timestamp."""
         pass
-    
+
     @abstractmethod
     def sleep(self, seconds: float) -> None:
         """Sleep for the given number of seconds."""
@@ -22,17 +23,17 @@ class TimeProvider(ABC):
 
 class SystemTimeProvider(TimeProvider):
     """Default time provider using system time."""
-    
+
     def time(self) -> float:
         return time.time()
-    
+
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
 
 class DatetimeProvider(ABC):
     """Abstract base class for datetime operations."""
-    
+
     @abstractmethod
     def now(self) -> datetime:
         """Get current datetime."""
@@ -41,7 +42,7 @@ class DatetimeProvider(ABC):
 
 class SystemDatetimeProvider(DatetimeProvider):
     """Default datetime provider using system datetime."""
-    
+
     def now(self) -> datetime:
         return datetime.now()
 
@@ -51,7 +52,6 @@ class UtcDatetimeProvider(DatetimeProvider):
 
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
-
 
 
 def get_utc_clock() -> DatetimeProvider:

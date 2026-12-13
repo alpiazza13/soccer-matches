@@ -4,6 +4,7 @@ Shared dependency aliases for the API routes.
 Use them as parameter annotations, e.g. `def route(db: DbSession, current_user: CurrentUser)`.
 Auth is added per route, not per router: `POST /users`, `POST /token` and the sync status are public.
 """
+
 from typing import Annotated
 
 from fastapi import Depends

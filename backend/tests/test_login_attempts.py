@@ -3,6 +3,7 @@
 The clock is a fixed `MockDatetimeProvider` served through `get_utc_clock`, so the
 window can be crossed without waiting. Defaults: 5 failures within 15 minutes.
 """
+
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -45,7 +46,9 @@ def rows(db, email=None):
     return db.execute(query).scalar_one()
 
 
-def test_sixth_attempt_within_window_gets_429_with_retry_after(client_with_db, db_session, clock, session_test_user):
+def test_sixth_attempt_within_window_gets_429_with_retry_after(
+    client_with_db, db_session, clock, session_test_user
+):
     email = session_test_user["email"]
     fail(client_with_db, email, 5)
 
@@ -55,7 +58,9 @@ def test_sixth_attempt_within_window_gets_429_with_retry_after(client_with_db, d
     assert response.status_code == 429
     # The first failure (10:00) ages out at 10:15: 13 minutes from 10:02.
     assert response.headers["Retry-After"] == str(13 * 60)
-    assert response.json() == {"detail": "Too many failed sign-in attempts. Try again in 13 minutes."}
+    assert response.json() == {
+        "detail": "Too many failed sign-in attempts. Try again in 13 minutes."
+    }
     # The refused attempt isn't stored, so it doesn't extend the lockout.
     assert rows(db_session, email) == 5
 
@@ -103,10 +108,12 @@ def test_case_variant_account_cannot_reset_anothers_count(client_with_db, db_ses
     accounts. Signing in to one must not clear the other's failures (counted by the
     email exactly as typed, since login looks it up exactly as typed)."""
     password = "attacker-password-123"
-    db_session.add_all([
-        User(email="Bob@example.com", hashed_password=hash_password("victims-password-123")),
-        User(email="bob@example.com", hashed_password=hash_password(password)),
-    ])
+    db_session.add_all(
+        [
+            User(email="Bob@example.com", hashed_password=hash_password("victims-password-123")),
+            User(email="bob@example.com", hashed_password=hash_password(password)),
+        ]
+    )
     db_session.commit()
 
     fail(client_with_db, "Bob@example.com", 4)
@@ -140,10 +147,14 @@ def test_ip_is_stored_with_the_failure(client_with_db, db_session, clock):
 
 
 def test_failure_deletes_rows_older_than_a_day(client_with_db, db_session, clock):
-    db_session.add_all([
-        LoginAttempt(email="old@example.com", attempted_at=START - timedelta(days=1, seconds=1)),
-        LoginAttempt(email="recent@example.com", attempted_at=START - timedelta(hours=23)),
-    ])
+    db_session.add_all(
+        [
+            LoginAttempt(
+                email="old@example.com", attempted_at=START - timedelta(days=1, seconds=1)
+            ),
+            LoginAttempt(email="recent@example.com", attempted_at=START - timedelta(hours=23)),
+        ]
+    )
     db_session.commit()
 
     fail(client_with_db, UNKNOWN, 1)

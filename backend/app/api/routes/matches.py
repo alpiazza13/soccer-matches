@@ -1,4 +1,5 @@
 """Match routes: the paginated list and the per-user completion toggle."""
+
 from typing import List
 
 from fastapi import APIRouter, HTTPException, Query

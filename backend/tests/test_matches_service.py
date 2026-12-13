@@ -1,4 +1,5 @@
 """`matches_page_query`, the `select()` behind `GET /matches`, run directly."""
+
 from datetime import datetime
 
 from sqlalchemy import Select
@@ -30,16 +31,26 @@ def test_page_shows_only_this_users_state_and_hides_only_their_done_matches(db_s
     )
     db_session.add_all([done, undone, untouched])
     db_session.flush()
-    db_session.add_all([
-        UserMatch(user_id=alice.id, match_id=done.id, is_done=True),
-        UserMatch(user_id=alice.id, match_id=undone.id, is_done=False),
-        UserMatch(user_id=bob.id, match_id=undone.id, is_done=True),
-    ])
+    db_session.add_all(
+        [
+            UserMatch(user_id=alice.id, match_id=done.id, is_done=True),
+            UserMatch(user_id=alice.id, match_id=undone.id, is_done=False),
+            UserMatch(user_id=bob.id, match_id=undone.id, is_done=True),
+        ]
+    )
     db_session.flush()
 
     # Newest first; None where the user has no row. Bob's tick doesn't show in Alice's list.
-    assert page(db_session, alice.id, hide_done=False) == [(920001, True), (920002, False), (920003, None)]
-    assert page(db_session, bob.id, hide_done=False) == [(920001, None), (920002, True), (920003, None)]
+    assert page(db_session, alice.id, hide_done=False) == [
+        (920001, True),
+        (920002, False),
+        (920003, None),
+    ]
+    assert page(db_session, bob.id, hide_done=False) == [
+        (920001, None),
+        (920002, True),
+        (920003, None),
+    ]
 
     # hide_done drops only the user's own done matches: Alice's `False` row and no row both stay.
     assert page(db_session, alice.id, hide_done=True) == [(920002, False), (920003, None)]

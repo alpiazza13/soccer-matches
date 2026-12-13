@@ -20,6 +20,7 @@ sign-up keeps the case before the `@`, so `Bob@x.com` and `bob@x.com` can be two
 accounts. A shared lowercase count would let one of them clear the other's
 failures by signing in.
 """
+
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -53,7 +54,9 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-def retry_after_seconds(others_newest_first: list[datetime], limits: LoginLimits, now: datetime) -> int:
+def retry_after_seconds(
+    others_newest_first: list[datetime], limits: LoginLimits, now: datetime
+) -> int:
     """Seconds until fewer than `max_failures` of the other attempts are within the window,
     i.e. until the `max_failures`-th newest ages out. At least 1."""
     oldest_that_counts = _as_utc(others_newest_first[limits.max_failures - 1])
@@ -61,7 +64,9 @@ def retry_after_seconds(others_newest_first: list[datetime], limits: LoginLimits
     return max(1, math.ceil(remaining))
 
 
-def start_attempt(db: Session, email: str, ip: str | None, limits: LoginLimits, now: datetime) -> None:
+def start_attempt(
+    db: Session, email: str, ip: str | None, limits: LoginLimits, now: datetime
+) -> None:
     """Record this attempt and commit; raise `LoginBlocked` (with the row removed again)
     if the email already has `max_failures` attempts within the window."""
     attempt = LoginAttempt(email=email, ip=ip, attempted_at=now)
@@ -73,15 +78,19 @@ def start_attempt(db: Session, email: str, ip: str | None, limits: LoginLimits, 
     db.commit()
 
     since = now - limits.window
-    others = db.execute(
-        select(LoginAttempt.attempted_at)
-        .where(
-            LoginAttempt.email == email,
-            LoginAttempt.attempted_at > since,
-            LoginAttempt.id != attempt_id,
+    others = (
+        db.execute(
+            select(LoginAttempt.attempted_at)
+            .where(
+                LoginAttempt.email == email,
+                LoginAttempt.attempted_at > since,
+                LoginAttempt.id != attempt_id,
+            )
+            .order_by(LoginAttempt.attempted_at.desc())
         )
-        .order_by(LoginAttempt.attempted_at.desc())
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     if len(others) >= limits.max_failures:
         # By id, not db.delete(): a concurrent successful sign-in may already have removed it.
