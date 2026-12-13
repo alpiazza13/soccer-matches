@@ -2,6 +2,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models import User, UserMatch
@@ -10,7 +11,7 @@ from app.services.user_matches import set_match_done
 
 def rows_for(db_session, match_id: int) -> list[UserMatch]:
     db_session.expire_all()
-    return db_session.query(UserMatch).filter(UserMatch.match_id == match_id).all()
+    return list(db_session.scalars(select(UserMatch).where(UserMatch.match_id == match_id)))
 
 
 def make_user(db_session, email: str) -> User:

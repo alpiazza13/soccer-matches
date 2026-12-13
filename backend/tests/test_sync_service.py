@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import select
 from datetime import datetime, timedelta, timezone
 from app.models import SyncMetadata
 from app.services.sync_service import get_sync_freshness, update_sync_metadata, get_last_sync_time, get_last_sync_status
@@ -29,7 +30,7 @@ def test_update_sync_metadata_new(db_session):
     """Should create a new record if one doesn't exist."""
     update_sync_metadata(db_session, "new_sync", status="SUCCESS")
     
-    record = db_session.query(SyncMetadata).filter_by(sync_key="new_sync").first()
+    record = db_session.scalar(select(SyncMetadata).filter_by(sync_key="new_sync"))
     assert record is not None
     assert record.status == "SUCCESS"
 
@@ -41,7 +42,7 @@ def test_update_sync_metadata_update_existing(db_session):
     
     update_sync_metadata(db_session, "test_sync", status="FAILED", error="Timeout")
     
-    record = db_session.query(SyncMetadata).filter_by(sync_key="test_sync").first()
+    record = db_session.scalar(select(SyncMetadata).filter_by(sync_key="test_sync"))
     assert record.status == "FAILED"
     assert record.last_error == "Timeout"
 

@@ -8,7 +8,7 @@ from datetime import datetime
 import itertools
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker, Session
 from app.database import Base
 
@@ -331,7 +331,7 @@ def session_test_user():
     conn = test_engine.connect()
     session = Session(bind=conn)
     try:
-        existing = session.query(User).filter(User.email == email).first()
+        existing = session.scalar(select(User).where(User.email == email))
         if not existing:
             user = User(email=email, hashed_password=hash_password(password), is_active=True, is_verified=True)
             session.add(user)
@@ -355,7 +355,7 @@ def auth_headers(db_session):
     from app.models import User
 
     def _make(email: str):
-        user = db_session.query(User).filter(User.email == email).first()
+        user = db_session.scalar(select(User).where(User.email == email))
         token = create_access_token(user_id=user.id if user else NONEXISTENT_USER_ID)
         return {"Authorization": f"Bearer {token}"}
     return _make

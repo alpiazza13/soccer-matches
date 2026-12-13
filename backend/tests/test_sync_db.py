@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects import postgresql
 from unittest.mock import MagicMock
@@ -289,7 +290,7 @@ def _upsert_all(db, match):
 def test_upsert_match_twice_updates_instead_of_duplicating(db_session, sample_match):
     _upsert_all(db_session, sample_match)
     db_session.commit()
-    first = db_session.query(Match).filter_by(external_id=sample_match.match_id).one()
+    first = db_session.scalars(select(Match).filter_by(external_id=sample_match.match_id)).one()
     first_id = first.id
 
     # The same match a week later: the API now reports a different score and status.
@@ -302,7 +303,7 @@ def test_upsert_match_twice_updates_instead_of_duplicating(db_session, sample_ma
     db_session.commit()
     db_session.expire_all()
 
-    rows = db_session.query(Match).filter_by(external_id=sample_match.match_id).all()
+    rows = db_session.scalars(select(Match).filter_by(external_id=sample_match.match_id)).all()
     assert len(rows) == 1
     assert rows[0].id == first_id  # updated in place, not deleted and re-inserted
     assert rows[0].status == "AWARDED"
@@ -319,12 +320,12 @@ def test_upsert_team_and_competition_twice_updates_names(db_session, sample_matc
     db_session.commit()
     db_session.expire_all()
 
-    team = db_session.query(Team).filter_by(external_id=renamed_team.id).one()
+    team = db_session.scalars(select(Team).filter_by(external_id=renamed_team.id)).one()
     assert (team.name, team.tla) == ("Home United", "HMU")
-    comp = db_session.query(Competition).filter_by(external_id=renamed_comp.id).one()
+    comp = db_session.scalars(select(Competition).filter_by(external_id=renamed_comp.id)).one()
     assert (comp.name, comp.code) == ("Premier League 2", "PL2")
-    assert db_session.query(Team).count() == 2
-    assert db_session.query(Competition).count() == 1
+    assert db_session.scalar(select(func.count()).select_from(Team)) == 2
+    assert db_session.scalar(select(func.count()).select_from(Competition)) == 1
 
 
 # perform_sync() for real: mocked API, real upserts and sync metadata, on SQLite and Postgres.
@@ -350,15 +351,15 @@ def _run_sync(db, monkeypatch, matches):
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     sync_db.perform_sync(db, source="test")
     db.expire_all()
-    return db.query(SyncMetadata).filter_by(sync_key="matches_sync").one()
+    return db.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
 
 
 def _stored_match_ids(db):
-    return sorted(m.external_id for m in db.query(Match))
+    return sorted(m.external_id for m in db.scalars(select(Match)))
 
 
 def _stored_team_ids(db):
-    return sorted(t.external_id for t in db.query(Team))
+    return sorted(t.external_id for t in db.scalars(select(Team)))
 
 
 def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkeypatch, capsys):
@@ -384,7 +385,7 @@ def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monke
 
     assert _stored_match_ids(db_session) == [2001]
     assert _stored_team_ids(db_session) == [1, 2]
-    assert [c.external_id for c in db_session.query(Competition)] == [2001]
+    assert [c.external_id for c in db_session.scalars(select(Competition))] == [2001]
     assert meta.status == "PARTIAL"
     assert meta.last_error.startswith("Skipped 1 of 2 matches: [2002]")
 
