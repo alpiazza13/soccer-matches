@@ -111,7 +111,7 @@ GRANT ALL ON SCHEMA public TO authenticated;
 
 Because your Supabase database is now completely empty, running the autogenerate command while pointing to it will force Alembic to look at your current Python models and write a single, clean file to build everything from scratch.
 
-Run this in your Mac terminal **and ensure .env is pointed to Supabase DB**:
+Run this in your Mac terminal **against the Supabase database**: pass the production URL as in [Applying a migration to production](#applying-a-migration-to-production) (`PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)"` before the command) instead of editing `backend/.env`:
 
 Bash
 
@@ -144,7 +144,7 @@ rm test_db.sqlite
 
 ### Step 6. Sync your Local SQLite
 
-Now, switch your `.env` file's `DATABASE_URL` back to your local SQLite path (`sqlite:///./test_db.sqlite`). Then, run the exact same upgrade command:
+`backend/.env` still points at your local database (Step 3 didn't change it), so the plain upgrade command now updates the local one:
 
 Bash
 
