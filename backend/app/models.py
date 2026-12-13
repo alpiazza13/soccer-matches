@@ -1,6 +1,15 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean, Text, UniqueConstraint, Index
-from sqlalchemy.orm import relationship, mapped_column, Mapped
+"""The SQLAlchemy models, in 2.0 typed style: every column is `Mapped[T] = mapped_column(...)`.
+
+Nullability comes from the annotation (`Mapped[str]` is NOT NULL, `Mapped[str | None]`
+is nullable) and must match the migrations: `alembic check` in tests/test_migrations.py
+fails on any difference.
+"""
 from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database import Base
 
 
@@ -12,59 +21,65 @@ def utc_now() -> datetime:
 class Team(Base):
     __tablename__ = "teams"
 
-    id = Column(Integer, primary_key=True, index=True)
-    external_id = Column(Integer, unique=True, index=True) # ID from the Football API
-    name = Column(String, nullable=False)
-    short_name = Column(String)
-    tla = Column(String(3)) # The 3-letter code (e.g., ARS)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    external_id: Mapped[int | None] = mapped_column(unique=True, index=True)  # ID from the Football API
+    name: Mapped[str] = mapped_column(String)
+    short_name: Mapped[str | None] = mapped_column(String)
+    tla: Mapped[str | None] = mapped_column(String(3))  # The 3-letter code (e.g., ARS)
 
     # Relationship: A team can play in many matches as home or away
-    matches_as_home = relationship("Match", foreign_keys="[Match.home_team_id]", back_populates="home_team")
-    matches_as_away = relationship("Match", foreign_keys="[Match.away_team_id]", back_populates="away_team")
+    matches_as_home: Mapped[list["Match"]] = relationship(
+        foreign_keys="[Match.home_team_id]", back_populates="home_team"
+    )
+    matches_as_away: Mapped[list["Match"]] = relationship(
+        foreign_keys="[Match.away_team_id]", back_populates="away_team"
+    )
 
 class Match(Base):
     __tablename__ = "matches"
 
-    id = Column(Integer, primary_key=True, index=True)
-    external_id = Column(Integer, unique=True, index=True)
-    utc_date = Column(DateTime, nullable=False, index=True)  # ix_matches_utc_date: GET /matches sorts by it
-    status = Column(String) # e.g., FINISHED, TIMED, SCHEDULED
-    
-    # Foreign Keys
-    home_team_id = Column(Integer, ForeignKey("teams.id"))
-    away_team_id = Column(Integer, ForeignKey("teams.id"))
-    competition_id = Column(Integer, ForeignKey("competitions.id"))
-    user_matches = relationship("UserMatch", back_populates="match")
-    
-    # Scores stored as JSON for flexibility
-    score = Column(JSON) # e.g., {"fullTime": {"home": 2, "away": 1}}
-    
-    competition = relationship("Competition", back_populates="matches")
-    home_team = relationship("Team", foreign_keys=[home_team_id], back_populates="matches_as_home")
-    away_team = relationship("Team", foreign_keys=[away_team_id], back_populates="matches_as_away")
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    external_id: Mapped[int | None] = mapped_column(unique=True, index=True)
+    # Without a time zone: holds UTC wall-clock time. ix_matches_utc_date: GET /matches sorts by it.
+    utc_date: Mapped[datetime] = mapped_column(DateTime, index=True)
+    status: Mapped[str | None] = mapped_column(String)  # e.g., FINISHED, TIMED, SCHEDULED
 
-    created_at = Column(DateTime, default=utc_now)
+    # Foreign Keys
+    home_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    away_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    competition_id: Mapped[int | None] = mapped_column(ForeignKey("competitions.id"))
+    user_matches: Mapped[list["UserMatch"]] = relationship(back_populates="match")
+
+    # Scores stored as JSON for flexibility
+    score: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # e.g., {"fullTime": {"home": 2, "away": 1}}
+
+    competition: Mapped["Competition | None"] = relationship(back_populates="matches")
+    home_team: Mapped["Team | None"] = relationship(foreign_keys=[home_team_id], back_populates="matches_as_home")
+    away_team: Mapped["Team | None"] = relationship(foreign_keys=[away_team_id], back_populates="matches_as_away")
+
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utc_now)
 
 class Competition(Base):
     __tablename__ = "competitions"
-    id = Column(Integer, primary_key=True)
-    external_id = Column(Integer, unique=True)
-    name = Column(String)
-    code = Column(String)
 
-    matches = relationship("Match", back_populates="competition")
+    id: Mapped[int] = mapped_column(primary_key=True)
+    external_id: Mapped[int | None] = mapped_column(unique=True)
+    name: Mapped[str | None] = mapped_column(String)
+    code: Mapped[str | None] = mapped_column(String)
+
+    matches: Mapped[list["Match"]] = relationship(back_populates="competition")
 
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    email: Mapped[str] = mapped_column(String, unique=True, index=True, nullable=False)
-    hashed_password: Mapped[str] = mapped_column(String, nullable=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String, unique=True, index=True)
+    hashed_password: Mapped[str] = mapped_column(String)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    is_verified: Mapped[bool] = mapped_column(Boolean, default=False) # For email verification
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # For email verification
     hide_scores: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    user_matches = relationship("UserMatch", back_populates="user", cascade="all, delete-orphan")
+    user_matches: Mapped[list["UserMatch"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 class UserMatch(Base):
     """
@@ -76,25 +91,25 @@ class UserMatch(Base):
         UniqueConstraint("user_id", "match_id", name="uq_user_matches_user_id_match_id"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    match_id = Column(Integer, ForeignKey("matches.id"), nullable=False)
-    
-    is_done: Mapped[bool] = mapped_column(default=False)
-    notes = Column(String, nullable=True) # Optional: for future 'take notes' feature
-    last_updated = Column(DateTime, default=utc_now, onupdate=utc_now)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"))
 
-    user = relationship("User", back_populates="user_matches")
-    match = relationship("Match", back_populates="user_matches")
+    is_done: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(String)  # Optional: for future 'take notes' feature
+    last_updated: Mapped[datetime | None] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
+
+    user: Mapped["User"] = relationship(back_populates="user_matches")
+    match: Mapped["Match"] = relationship(back_populates="user_matches")
 
 class SyncMetadata(Base):
     __tablename__ = "sync_metadata"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    sync_key: Mapped[str] = mapped_column(String, unique=True, nullable=False)
-    last_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    status: Mapped[str | None] = mapped_column(String, nullable=True)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sync_key: Mapped[str] = mapped_column(String, unique=True)
+    last_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str | None] = mapped_column(String)
+    last_error: Mapped[str | None] = mapped_column(Text)
 
 
 class LoginAttempt(Base):
@@ -114,6 +129,6 @@ class LoginAttempt(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String, nullable=False)  # the username exactly as typed
-    ip: Mapped[str | None] = mapped_column(String, nullable=True)
-    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    email: Mapped[str] = mapped_column(String)  # the username exactly as typed
+    ip: Mapped[str | None] = mapped_column(String)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
