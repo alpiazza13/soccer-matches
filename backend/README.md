@@ -9,7 +9,7 @@ From the repo root:
 1. Create the virtualenv (it lives at the repo root, `venv/`) and install dependencies:
 ```bash
 python -m venv venv
-venv/bin/pip install -r backend/requirements.txt
+venv/bin/pip install -r backend/requirements-dev.txt
 ```
 
 2. Create `backend/.env` from `backend/.env.example` and fill in the values (football-data.org token, local database URL, secret key):
@@ -42,3 +42,8 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 ```
 
 The variables turn off `backend/.env` loading and use a throwaway database, so the tests never reach a real database or the football API. Don't run a bare `pytest`. More options: [docs/backend/local_testing.md](../docs/backend/local_testing.md) and [tests/README.md](tests/README.md).
+
+Lint, formatting and types, as CI runs them (settings in `pyproject.toml`; `ruff check --fix .` and `ruff format .` fix what they can):
+```bash
+cd backend && ../venv/bin/ruff check . && ../venv/bin/ruff format --check . && ../venv/bin/mypy
+```

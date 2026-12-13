@@ -17,7 +17,7 @@
 
 ### 2. Create the Workflow File
 
-Create a new file in your repository at `.github/workflows/weekly-query.yml`:
+Create a new file in your repository at `.github/workflows/weekly-query.yml` (the original tutorial version; the current file runs Python 3.13 with actions pinned to commit SHAs, #15):
 
 YAML
 
@@ -42,7 +42,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
 
       - name: Install dependencies
         run: |
