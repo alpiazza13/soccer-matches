@@ -27,4 +27,4 @@ The backend had no linter, formatter or type checker, so style drifted (tabs in 
 - Adding a package means choosing the file and pinning its dependencies ([requirements.md](../backend/requirements.md)). A runtime package now also needs `pip check` and an import check in a locally built image.
 - The Lambda image no longer carries test or dev-server packages, and boto3's own dependencies are pinned instead of resolved fresh at each build.
 - `git blame` points through the reformat only with `blame.ignoreRevsFile` set (GitHub applies it on its own).
-- On Lambda, `INFO` logs now reach CloudWatch, so the sync's per-competition lines and per-match tracebacks show there; log volume rises a little.
+- On Lambda, `INFO` logs now reach CloudWatch, so the sync's per-competition lines and the first skipped match's traceback show there; log volume rises a little.

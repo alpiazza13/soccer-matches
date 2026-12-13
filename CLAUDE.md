@@ -49,6 +49,6 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 ## Conventions
 - Pydantic v2 schemas (`backend/app/schemas.py`) at the API boundary. SQLAlchemy models live in `backend/app/models.py`.
 - SQLAlchemy 2.0 style: columns are `Mapped[T] = mapped_column(...)`, and queries use `select()` with `db.scalar()`/`db.scalars()`/`db.execute()`, never `db.query()` (except the untouched `scripts/weekly_query.py`).
-- Backend code logs with `logger = logging.getLogger(__name__)`, never `print` (scripts that talk to a person at a terminal excepted); `except` blocks use `logger.exception`. Never log a token, `SECRET_KEY`, a password or a database URL. Entry points call `configure_logging()` (`app/logging_config.py`) once.
+- Backend code logs with `logger = logging.getLogger(__name__)`, never `print` (scripts that talk to a person at a terminal excepted); `except` blocks log the traceback (`logger.exception`, or `exc_info=` on a warning). Never log a token, `SECRET_KEY`, a password or a database URL. Entry points call `configure_logging()` (`app/logging_config.py`) once.
 - Time-dependent code takes a `TimeProvider` (`backend/app/utils/time_provider.py`) so tests can control the clock.
 - Frontend: TypeScript, App Router, Tailwind. API calls use `NEXT_PUBLIC_API_URL`.
