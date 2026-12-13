@@ -147,7 +147,9 @@ def perform_sync(db: Session, source: str = "scheduled"):
                     upsert_team(db, m.away_team)
                     upsert_match(db, m)
             except Exception as e:
-                logger.exception("Skipping match %s: the database refused it", m.match_id)
+                # One traceback per sync: a systematic failure (e.g. schema drift) would repeat
+                # the same one for every match. Later ones get the message only.
+                logger.warning("Skipping match %s: %s", m.match_id, e, exc_info=not skipped)
                 skipped.append((m.match_id, e))
 
         db.commit()

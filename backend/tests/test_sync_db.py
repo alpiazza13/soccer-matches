@@ -421,7 +421,7 @@ def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkey
     summary = [r for r in caplog.records if r.getMessage().startswith("Skipped 1 of 3")]
     assert [r.levelno for r in summary] == [logging.WARNING]
     (skip,) = [r for r in caplog.records if r.getMessage().startswith("Skipping match")]
-    assert skip.levelno == logging.ERROR and "1002" in skip.getMessage() and skip.exc_info
+    assert skip.levelno == logging.WARNING and "1002" in skip.getMessage() and skip.exc_info
 
 
 def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monkeypatch):
@@ -437,7 +437,8 @@ def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monke
     assert meta.last_error.startswith("Skipped 1 of 2 matches: [2002]")
 
 
-def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch):
+def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="app.scripts.sync_db")
     matches = [_match(3000 + i, 10 + i, 20 + i, utc_date=None) for i in range(3)] + [
         _match(3100, 1, 2)
     ]
@@ -447,6 +448,9 @@ def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch):
     assert _stored_match_ids(db_session) == [3100]
     assert meta.status == "PARTIAL"
     assert meta.last_error.startswith("Skipped 3 of 4 matches: [3000, 3001, 3002]")
+    # Each skipped match is logged, but only the first with a traceback.
+    skips = [r for r in caplog.records if r.getMessage().startswith("Skipping match")]
+    assert [bool(r.exc_info) for r in skips] == [True, False, False]
 
 
 def test_perform_sync_clean_run_records_success(db_session, monkeypatch, caplog):

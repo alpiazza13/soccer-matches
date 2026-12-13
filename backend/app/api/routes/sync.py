@@ -53,9 +53,11 @@ def trigger_sync(
             return SyncTriggerResponse(success=True, message="Database synced successfully")
 
     except Exception as e:
+        # First, so the error is logged even if recording it below fails too (e.g. the database
+        # is what failed).
+        logger.exception("Manual sync failed")
         db.rollback()
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
-        logger.exception("Manual sync failed")
         raise HTTPException(
             status_code=500, detail="Failed to sync with Football API. Check server logs."
         ) from e
