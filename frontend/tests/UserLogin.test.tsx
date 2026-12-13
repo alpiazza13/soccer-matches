@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import UserLogin from '../components/UserLogin';
 import { UserProvider } from '../context/UserContext';
 import { API, server } from './server';
-import { TokenProbe } from './TokenProbe';
+import { TokenProbe } from './helpers';
 
 function renderLogin() {
   render(

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import MatchCard from '../components/MatchCard';
 import { UserProvider } from '../context/UserContext';
 import { API, makeMatch, server, signIn } from './server';
-import { HideScoresSwitch, TokenProbe } from './TokenProbe';
+import { HideScoresSwitch, TokenProbe } from './helpers';
 
 function renderCard(onToggle = vi.fn()) {
   signIn();
@@ -83,7 +83,6 @@ describe('MatchCard', () => {
 });
 
 describe('MatchCard with "Hide Scores"', () => {
-
   it('re-hides a score revealed on the card when "Hide Scores" is turned back on', async () => {
     signIn({ hide_scores: true });
     server.use(http.put(`${API}/users/settings`, () => HttpResponse.json({ message: 'ok' })));

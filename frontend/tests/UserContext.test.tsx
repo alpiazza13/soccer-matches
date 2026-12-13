@@ -4,7 +4,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { UserProvider } from '../context/UserContext';
 import { API, server, signIn, TOKEN } from './server';
-import { HideScoresSwitch, TokenProbe } from './TokenProbe';
+import { HideScoresSwitch, TokenProbe } from './helpers';
 
 function renderProvider() {
   render(
