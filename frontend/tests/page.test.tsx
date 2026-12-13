@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import Home from '../app/page';
 import { UserProvider } from '../context/UserContext';
@@ -51,6 +51,7 @@ describe('match list page', () => {
     await waitFor(() => expect(screen.queryByText('Birch')).not.toBeInTheDocument());
     expect(screen.getByText('Alder')).toBeInTheDocument();
     expect(screen.getByText('Cedar')).toBeInTheDocument();
+    await delay(100); // let any second request arrive before counting
     expect(matchRequests).toEqual(['limit=20&offset=0&hide_done=false', 'limit=20&offset=0&hide_done=true']);
   });
 
