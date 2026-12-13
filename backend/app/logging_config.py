@@ -11,6 +11,10 @@ import os
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
+# Third-party loggers whose INFO lines are noise here (botocore: "Found credentials in
+# environment variables" each time the sync route creates a client). Their warnings still show.
+QUIET_LOGGERS = ("boto3", "botocore")
+
 
 def configure_logging(level: int = logging.INFO) -> None:
     """Show INFO and above. Safe to call more than once.
@@ -26,3 +30,5 @@ def configure_logging(level: int = logging.INFO) -> None:
         logging.basicConfig(level=level, format=LOG_FORMAT)
     elif not os.environ.get("AWS_LAMBDA_LOG_LEVEL"):
         root.setLevel(level)
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(max(level, logging.WARNING))

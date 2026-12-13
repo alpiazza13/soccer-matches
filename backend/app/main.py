@@ -91,5 +91,6 @@ if __name__ == "__main__":
 
     uvicorn.run(app, host="127.0.0.1", port=8000)
 
-# Standardize the Mangum handler wrapper for AWS Lambda execution
-handler = Mangum(app)
+# The API Lambda's handler. lifespan="off": the app's lifespan does nothing, and Mangum would
+# otherwise run it, and log five INFO lines about it, on every request.
+handler = Mangum(app, lifespan="off")

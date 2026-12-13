@@ -64,3 +64,32 @@ def test_lambda_log_level_setting_is_respected(bare_root, monkeypatch):
     root.setLevel(logging.WARNING)
     configure_logging()
     assert root.level == logging.WARNING
+
+
+def test_boto_info_lines_are_quiet(bare_root):
+    bare_root()
+    configure_logging()
+    assert not logging.getLogger("botocore").isEnabledFor(logging.INFO)
+    assert logging.getLogger("botocore").isEnabledFor(logging.WARNING)
+
+
+def test_api_lambda_request_logs_no_lifespan_lines(caplog):
+    """Mangum's lifespan cycle (five INFO lines per request) is off; its access line stays."""
+    from app.main import handler
+
+    event = {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": "/health",
+        "rawQueryString": "",
+        "headers": {"host": "example.com"},
+        "requestContext": {
+            "http": {"method": "GET", "path": "/health", "sourceIp": "127.0.0.1"},
+            "stage": "$default",
+        },
+        "isBase64Encoded": False,
+    }
+    with caplog.at_level(logging.INFO):
+        response = handler(event, object())
+    assert response["statusCode"] == 200
+    assert not [r for r in caplog.records if r.name.startswith("mangum.lifespan")]
