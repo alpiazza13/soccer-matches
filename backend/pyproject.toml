@@ -1,0 +1,42 @@
+# Tool settings for the backend (issue #15, ADR-0009). Not a package: nothing here is installed.
+# Run from backend/ (CI does the same):
+#   ../venv/bin/ruff check .          lint
+#   ../venv/bin/ruff format --check . formatting (drop --check to apply)
+#   ../venv/bin/mypy                  types (files and options below)
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Left exactly as it is: the scheduled job runs it against production (CLAUDE.md rule 4).
+extend-exclude = ["app/scripts/weekly_query.py"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, ruff's own rules.
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    "E501",  # line length: the formatter wraps code; long strings and comments are left alone
+    "B008",  # FastAPI's Depends()/Query() in argument defaults is the documented pattern
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["app"]
+exclude = ["^app/scripts/weekly_query\\.py$"]
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+# No type information published for these.
+module = ["mangum.*", "boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = false
+warn_required_dynamic_aliases = true
