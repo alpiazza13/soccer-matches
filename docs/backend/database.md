@@ -111,43 +111,30 @@ GRANT ALL ON SCHEMA public TO authenticated;
 
 Because your Supabase database is now completely empty, running the autogenerate command while pointing to it will force Alembic to look at your current Python models and write a single, clean file to build everything from scratch.
 
-Run this in your Mac terminal **against the Supabase database**: pass the production URL as in [Applying a migration to production](#applying-a-migration-to-production) (`PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)"` before the command) instead of editing `backend/.env`:
-
-Bash
+Run this in your Mac terminal **against the Supabase database**, from the repo root. First copy the production URL and check it (steps 1–2 of [Applying a migration to production](#applying-a-migration-to-production)); type the commands below rather than copying them, so the clipboard keeps the URL. Don't edit `backend/.env`: it stays pointed at your local database.
 
 ```
-alembic revision --autogenerate -m "initial_schema_baseline"
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic revision --autogenerate -m "initial_schema_baseline"
 ```
 
 Open this newly generated file inside `alembic/versions/`. You will see it contains a single `upgrade()` function that sequentially builds all your tables (`competitions`, `teams`, `matches`, `users`, `user_matches`) and sets up their constraints correctly in one shot.
 
 ### Step 4: Run the Migration
 
-Execute the upgrade command to apply your clean baseline schema to Supabase (with `backend/.env` pointing at the local database, pass the production URL as in [Applying a migration to production](#applying-a-migration-to-production)):
-
-Bash
+Apply the clean baseline schema to Supabase, the same way (a plain `alembic upgrade head` would update your local database instead):
 
 ```
-alembic upgrade head
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
 ```
 
+### Step 5: Reset your local database
 
-### Step 5. Wipe the local SQLite file
+Your local database still has the old tables and an `alembic_version` row for a revision Step 1 deleted, so the next upgrade would fail with `Can't locate revision`. Empty it the same way as Step 2, but locally: run Step 2's SQL against the database `backend/.env` points at (e.g. in TablePlus, or `psql` with that database), never in the Supabase SQL Editor this time.
 
-Since you are nuking the migration history files anyway, delete your local SQLite database file so it doesn't contain old tracking metadata:
+### Step 6: Sync your local database
 
-Bash
-
-```
-rm test_db.sqlite
-```
-
-### Step 6. Sync your Local SQLite
-
-`backend/.env` still points at your local database (Step 3 didn't change it), so the plain upgrade command now updates the local one:
-
-Bash
+`backend/.env` points at your local database, so the plain upgrade command builds it from the new baseline:
 
 ```
-alembic upgrade head
+venv/bin/alembic upgrade head
 ```
