@@ -61,7 +61,26 @@ docker exec test-postgres psql -U postgres -c "DROP DATABASE migration_check"
 ```
 (from the repo root). `PYTHON_DOTENV_DISABLED=1` keeps Alembic from reading `backend/.env`, so it can only reach the URL on the line. `alembic check` should print `No new upgrade operations detected.`: the migrations build exactly what `models.py` describes. `backend/tests/test_migrations.py` does all of this on every test run (SQLite, and Postgres with `TEST_DATABASE_URL`); add a case there for a migration that changes data.
 
-Before applying a migration to production, `alembic current` against it (owner only) shows which revision it's at; it should be the new migration's `down_revision`.
+### Applying a migration to production
+Owner only (CLAUDE.md rule 1). **A plain `alembic upgrade head` from the repo root does not reach production**: Alembic reads `DATABASE_URL` from `backend/.env`, which points at your local database. Pass the production URL on the command line instead, from the clipboard, so it never appears in the command, your shell history or an agent session. This happened with #12: the migration went to the local database, the deploy went out, and every sign-in on the live site returned `500` (`relation "login_attempts" does not exist`) until the API Lambda's database was migrated too.
+
+1. Copy the API Lambda's `DATABASE_URL`: AWS console → Lambda → `soccer-match-tracker-api` → Configuration → Environment variables. That is the database the live API uses.
+2. Check the clipboard holds a Postgres URL, without showing it. This should print `1`:
+   ```
+   pbpaste | grep -c '^postgres'
+   ```
+3. From the repo root (the main folder, on an up-to-date `main`), see where production is. It should print the new migration's `down_revision`; if it prints anything else, stop:
+   ```
+   PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic current
+   ```
+4. Apply it, then run step 3 again: it should print the new revision with `(head)`.
+   ```
+   PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
+   ```
+
+Type these commands rather than copying them: copying a command replaces the URL in the clipboard, and Alembic then fails with `Could not parse SQLAlchemy URL` (before connecting, so nothing changes). `PYTHON_DOTENV_DISABLED=1` makes Alembic ignore `backend/.env` entirely, so it can only reach the URL on the line; an empty clipboard makes it refuse to start instead of falling back to another database. None of these commands print the URL.
+
+Order: usually **before** the backend deploy ([github_actions_deploy.md](../hosting/github_actions_deploy.md)), so the new code finds its tables and columns; the PR's Release section says which. After the deploy, check a route that uses the changed tables on the live API, not only `/health`, which never touches the database (for #12: a sign-in with a made-up email and a wrong password returns `401`, not `500`).
 
 ## Resetting Alembic History and Rebuilding Database
 ### Step 1: Clear out the old version files
