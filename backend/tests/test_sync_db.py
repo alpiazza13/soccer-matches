@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -403,7 +404,8 @@ def _stored_team_ids(db):
     return sorted(t.external_id for t in db.scalars(select(Team)))
 
 
-def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkeypatch, capsys):
+def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="app.scripts.sync_db")
     # teams.name is NOT NULL, so the database refuses match 1002's away team.
     nameless_team = TeamSchema.model_construct(id=4, name=None, short_name="Bad", tla="BAD")
     matches = [_match(1001, 1, 2), _match(1002, 3, 4, away_team=nameless_team), _match(1003, 5, 6)]
@@ -415,7 +417,11 @@ def test_perform_sync_skips_a_failed_match_and_keeps_the_rest(db_session, monkey
     assert meta.status == "PARTIAL"
     assert meta.last_error.startswith("Skipped 1 of 3 matches: [1002]")
     assert "1002" in meta.last_error and "name" in meta.last_error  # the first error, briefly
-    assert "Skipped 1 of 3 matches: [1002]" in capsys.readouterr().out
+    # The summary is a warning, and the failed match is logged with its traceback.
+    summary = [r for r in caplog.records if r.getMessage().startswith("Skipped 1 of 3")]
+    assert [r.levelno for r in summary] == [logging.WARNING]
+    (skip,) = [r for r in caplog.records if r.getMessage().startswith("Skipping match")]
+    assert skip.levelno == logging.ERROR and "1002" in skip.getMessage() and skip.exc_info
 
 
 def test_perform_sync_rolls_back_a_failed_match_with_its_teams(db_session, monkeypatch):
@@ -443,13 +449,15 @@ def test_perform_sync_lists_every_skipped_match(db_session, monkeypatch):
     assert meta.last_error.startswith("Skipped 3 of 4 matches: [3000, 3001, 3002]")
 
 
-def test_perform_sync_clean_run_records_success(db_session, monkeypatch, capsys):
+def test_perform_sync_clean_run_records_success(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="app.scripts.sync_db")
     meta = _run_sync(db_session, monkeypatch, [_match(4001, 1, 2), _match(4002, 3, 4)])
 
     assert _stored_match_ids(db_session) == [4001, 4002]
     assert meta.status == "SUCCESS"
     assert meta.last_error is None
-    assert "Skipped" not in capsys.readouterr().out
+    assert "Skipped" not in caplog.text
+    assert "Starting sync (triggered by test)" in caplog.text
 
 
 def test_skipped_summary_names_every_match_and_the_first_error_line():

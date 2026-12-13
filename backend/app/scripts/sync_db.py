@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from datetime import timedelta
@@ -12,9 +13,12 @@ from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.database import SessionLocal
+from app.logging_config import configure_logging
 from app.models import Competition, Match, Team
 from app.schemas import CompetitionSchema, MatchSchema, TeamSchema
 from app.services.football_api import FootballAPIClient
+
+logger = logging.getLogger(__name__)
 
 
 def get_sync_start_date(db: Session) -> str:
@@ -119,17 +123,17 @@ def perform_sync(db: Session, source: str = "scheduled"):
 
     # Check freshness (Prevents redundant API calls)
     if get_sync_freshness(db, "matches_sync"):
-        print("Data is already fresh. Aborting. Triggered by: ", source)
+        logger.info("Data is already fresh, nothing to sync (triggered by %s)", source)
         return
 
     try:
-        print(f"Starting perform sync... Triggered by: {source}")
+        logger.info("Starting sync (triggered by %s)", source)
         # Lock the database
         update_sync_metadata(db, "matches_sync", status="IN_PROGRESS")
 
         client = FootballAPIClient()
         start_date = get_sync_start_date(db)
-        print("Got start date = ", start_date)
+        logger.info("Fetching matches from %s", start_date)
         processed_matches, _ = client.fetch_all_matches(date_from=start_date)
 
         skipped: list[tuple[int, Exception]] = []
@@ -143,14 +147,14 @@ def perform_sync(db: Session, source: str = "scheduled"):
                     upsert_team(db, m.away_team)
                     upsert_match(db, m)
             except Exception as e:
-                print(f"Sync Error for match {m.match_id}: {e}")
+                logger.exception("Skipping match %s: the database refused it", m.match_id)
                 skipped.append((m.match_id, e))
 
         db.commit()
         # Release lock: PARTIAL if any match was skipped, so it can't pass for a clean sync.
         if skipped:
             summary = skipped_summary(skipped, len(processed_matches))
-            print(summary)
+            logger.warning(summary)
             update_sync_metadata(db, "matches_sync", status="PARTIAL", error=summary)
         else:
             update_sync_metadata(db, "matches_sync", status="SUCCESS")
@@ -159,11 +163,12 @@ def perform_sync(db: Session, source: str = "scheduled"):
         db.rollback()
         # Release lock with failure
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
-        print(f"Sync failed: {e}")
+        logger.exception("Sync failed")
 
 
 def sync_data(event=None, context=None):
-    """Wrapper for the CLI script"""
+    """Entry point of the sync Lambda (its handler) and of the CLI below."""
+    configure_logging()
 
     # Default to local script if event is totally missing
     trigger_source = "local_script"
@@ -172,21 +177,22 @@ def sync_data(event=None, context=None):
             trigger_source = "scheduled"
         else:
             trigger_source = event.get("source", "manual")
-    print(f"Starting sync DB... Triggered by: {trigger_source}")
+    logger.info("Sync run started (triggered by %s)", trigger_source)
 
     db = SessionLocal()
     try:
         perform_sync(db, source=trigger_source)
-    except Exception as e:
-        print(f"Script sync failed: {e}")
+    except Exception:
+        logger.exception("Sync run failed")
         db.rollback()
     finally:
         db.close()
-    print(f"Finished syncing db from {trigger_source}.")
+    logger.info("Sync run finished (triggered by %s)", trigger_source)
 
 
 if __name__ == "__main__":
+    configure_logging()
     if "sqlite" in get_settings().database_url:
-        print("Refusing to run sync_data in test environment")
+        logger.error("Refusing to run sync_data against SQLite (the test database)")
         raise SystemExit(1)
     sync_data()

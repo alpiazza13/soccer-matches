@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta
 from http.client import responses
 from typing import ClassVar
@@ -12,6 +13,8 @@ from app.utils.time_provider import (
     SystemTimeProvider,
     TimeProvider,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class FootballAPIClient:
@@ -126,7 +129,7 @@ class FootballAPIClient:
         if date_from is None:
             date_from = (self._datetime_provider.now() - timedelta(days=7)).strftime("%Y-%m-%d")
 
-        print(f"\nRequesting matches for {competition} from {date_from} to {date_to}")
+        logger.info("Requesting %s matches from %s to %s", competition, date_from, date_to)
 
         # Apply rate limiting
         self._rate_limit()
@@ -139,13 +142,13 @@ class FootballAPIClient:
         response = self._make_request(url, params)
         status_code = response.status_code
 
-        print(f"API Response: status code {status_code}, {responses.get(status_code, 'Unknown')}")
+        logger.info("API response: %s %s", status_code, responses.get(status_code, "Unknown"))
 
         if status_code != 200:
             response.raise_for_status()
 
         matches = response.json().get("matches", [])
-        print(f"Found {len(matches)} matches")
+        logger.info("Found %d %s matches", len(matches), competition)
 
         # Process matches
         processed_matches = []
@@ -225,8 +228,8 @@ class FootballAPIClient:
                 processed, raw = self.get_matches(competition, date_from, date_to)
                 all_processed_matches.extend(processed)
                 all_raw_matches.extend(raw)
-            except Exception as e:
-                print(f"Error fetching {competition}: {e}")
+            except Exception:
+                logger.exception("Fetching %s matches failed", competition)
                 continue
 
         return all_processed_matches, all_raw_matches

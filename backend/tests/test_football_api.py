@@ -2,6 +2,7 @@
 Unit tests for FootballAPIClient.
 """
 
+import logging
 from datetime import datetime
 from unittest.mock import MagicMock
 
@@ -266,3 +267,39 @@ class TestFootballAPIClient:
         assert mock_http_session.get.call_count == 8
         assert len(processed_matches) == 8  # One match per competition
         assert len(raw_matches) == 8
+
+
+def test_fetch_all_matches_logs_a_failed_competition_without_the_token(
+    api_token, mock_http_session, mock_time_provider, mock_datetime_provider, caplog
+):
+    """One competition failing is logged with its traceback and the others still run; the
+    token (sent as a header) appears nowhere in the log, even in the exception text."""
+    failed = MagicMock(status_code=403)
+    failed.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "403 Client Error: Forbidden for url: "
+        "https://api.football-data.org/v4/competitions/2019/matches?dateFrom=2024-01-01"
+    )
+    empty = MagicMock(status_code=200)
+    empty.json.return_value = {"matches": []}
+    calls = iter([failed] + [empty] * 7)
+
+    def respond(*args, **kwargs):
+        mock_time_provider.advance_time(10.0)
+        return next(calls)
+
+    mock_http_session.get.side_effect = respond
+    client = FootballAPIClient(
+        api_token=api_token,
+        http_session=mock_http_session,
+        time_provider=mock_time_provider,
+        datetime_provider=mock_datetime_provider,
+    )
+
+    with caplog.at_level(logging.INFO, logger="app.services.football_api"):
+        processed, _ = client.fetch_all_matches(date_from="2024-01-01", date_to="2024-01-31")
+
+    assert processed == [] and mock_http_session.get.call_count == 8
+    (error,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert error.getMessage() == "Fetching serie a matches failed" and error.exc_info
+    assert "Requesting premier league matches from 2024-01-01 to 2024-01-31" in caplog.text
+    assert api_token not in caplog.text

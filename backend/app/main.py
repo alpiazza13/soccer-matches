@@ -8,6 +8,9 @@ from mangum import Mangum
 
 from app.api.routes import matches, sync, users
 from app.config import get_settings
+from app.logging_config import configure_logging
+
+configure_logging()
 
 
 @asynccontextmanager

@@ -1,6 +1,7 @@
 """Sync routes: trigger a match sync, and report when the last one ran."""
 
 import json
+import logging
 from typing import Annotated
 
 import boto3
@@ -16,6 +17,8 @@ from app.services.sync_service import (
     get_sync_freshness,
     update_sync_metadata,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["sync"])
 
@@ -52,7 +55,7 @@ def trigger_sync(
     except Exception as e:
         db.rollback()
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
-        print(f"Manual sync failed: {e}")
+        logger.exception("Manual sync failed")
         raise HTTPException(
             status_code=500, detail="Failed to sync with Football API. Check server logs."
         ) from e
