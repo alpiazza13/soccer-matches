@@ -129,7 +129,12 @@ PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
 
 ### Step 5: Reset your local database
 
-Your local database still has the old tables and an `alembic_version` row for a revision Step 1 deleted, so the next upgrade would fail with `Can't locate revision`. Empty it the same way as Step 2, but locally: run Step 2's SQL against the database `backend/.env` points at (e.g. in TablePlus, or `psql` with that database), never in the Supabase SQL Editor this time.
+Your local database still has the old tables and an `alembic_version` row for a revision Step 1 deleted, so the next upgrade would fail with `Can't locate revision`. Empty it like Step 2, but locally: run this against the database `backend/.env` points at (e.g. in TablePlus, or `psql` with that database), never in the Supabase SQL Editor this time. It's Step 2 without the `anon` and `authenticated` grants: those roles exist only on Supabase.
+```
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+GRANT ALL ON SCHEMA public TO postgres;
+```
 
 ### Step 6: Sync your local database
 
