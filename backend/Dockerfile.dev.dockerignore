@@ -1,4 +1,5 @@
-# Build context for Dockerfile.dev: requirements.txt only, so backend/.env and local
+# Build context for Dockerfile.dev: the two requirements files only, so backend/.env and local
 # databases are never sent to Docker. (Dockerfile, the Lambda image, doesn't use this file.)
 *
 !requirements.txt
+!requirements-dev.txt
