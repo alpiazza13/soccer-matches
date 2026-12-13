@@ -24,7 +24,7 @@
 	3. Set the `target_metadata` variable to equal `Base.metadata`
 4. Run this command in project root to tell Alembic to make the Supabase database match the Models defined in the code: `alembic revision --autogenerate -m "create initial tables"`. Should see a new file under `alembic/versions` with create table scripts.
 	- I had to make more changes to `alembic/env.py` to get it working, see that file for reference. I also had change Supabase to use Transaction Poller instead of Direct Connection.
-5. Tell Supabase to actually create the tables by running `alembic upgrade head`. This runs the latest file in the `alembic/versions` folder and runs that scrip to create the tables. Can see the tables created in Alembic under the "Table Editor" section.
+5. Tell Supabase to actually create the tables by running `alembic upgrade head`. (Initial setup, when `.env` pointed at Supabase. Today `backend/.env` points at the local database: see [Applying a migration to production](#applying-a-migration-to-production).) This runs the latest file in the `alembic/versions` folder and runs that scrip to create the tables. Can see the tables created in Alembic under the "Table Editor" section.
 
 ### Creating Local Test Database
 1. Check if PostgreSQL is installed on computer using `psql --version` (I ran all these commands from root of project)
@@ -65,11 +65,11 @@ docker exec test-postgres psql -U postgres -c "DROP DATABASE migration_check"
 Owner only (CLAUDE.md rule 1). **A plain `alembic upgrade head` from the repo root does not reach production**: Alembic reads `DATABASE_URL` from `backend/.env`, which points at your local database. Pass the production URL on the command line instead, from the clipboard, so it never appears in the command, your shell history or an agent session. This happened with #12: the migration went to the local database, the deploy went out, and every sign-in on the live site returned `500` (`relation "login_attempts" does not exist`) until the API Lambda's database was migrated too.
 
 1. Copy the API Lambda's `DATABASE_URL`: AWS console → Lambda → `soccer-match-tracker-api` → Configuration → Environment variables. That is the database the live API uses.
-2. Check the clipboard holds a Postgres URL, without showing it. This should print `1`:
+2. Check the clipboard holds the production (Supabase) URL, without showing it. This should print `1`; `0` means stop and copy it again from the Lambda console (a URL from `backend/.env` points at your local database and prints `0`):
    ```
-   pbpaste | grep -c '^postgres'
+   pbpaste | grep -ci '^postgres.*supabase'
    ```
-3. From the repo root (the main folder, on an up-to-date `main`), see where production is. It should print the new migration's `down_revision`; if it prints anything else, stop:
+3. From the repo root (the main folder, on an up-to-date `main`), see where production is. It should print the `down_revision` of the PR's first new migration; if it prints anything else, stop:
    ```
    PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic current
    ```
@@ -78,7 +78,7 @@ Owner only (CLAUDE.md rule 1). **A plain `alembic upgrade head` from the repo ro
    PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
    ```
 
-Type these commands rather than copying them: copying a command replaces the URL in the clipboard, and Alembic then fails with `Could not parse SQLAlchemy URL` (before connecting, so nothing changes). `PYTHON_DOTENV_DISABLED=1` makes Alembic ignore `backend/.env` entirely, so it can only reach the URL on the line; an empty clipboard makes it refuse to start instead of falling back to another database. None of these commands print the URL.
+Type these commands rather than copying them: copying a command replaces the URL in the clipboard, and Alembic then fails with `Could not parse SQLAlchemy URL` (before connecting, so nothing changes). `PYTHON_DOTENV_DISABLED=1` makes Alembic ignore `backend/.env` entirely, so it can only reach the URL on the line; an empty clipboard makes it refuse to start instead of falling back to another database. None of these commands print the password (a connection error shows the host and port).
 
 Order: usually **before** the backend deploy ([github_actions_deploy.md](../hosting/github_actions_deploy.md)), so the new code finds its tables and columns; the PR's Release section says which. After the deploy, check a route that uses the changed tables on the live API, not only `/health`, which never touches the database (for #12: a sign-in with a made-up email and a wrong password returns `401`, not `500`).
 
@@ -123,7 +123,7 @@ Open this newly generated file inside `alembic/versions/`. You will see it conta
 
 ### Step 4: Run the Migration
 
-Execute the upgrade command to apply your clean baseline schema to Supabase:
+Execute the upgrade command to apply your clean baseline schema to Supabase (with `backend/.env` pointing at the local database, pass the production URL as in [Applying a migration to production](#applying-a-migration-to-production)):
 
 Bash
 
