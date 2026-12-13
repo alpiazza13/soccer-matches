@@ -56,13 +56,34 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
+      # The dev list: runtime packages plus pytest, ruff, mypy (issue #15).
       - name: Install
-        run: pip install -r backend/requirements.txt
+        run: pip install -r backend/requirements-dev.txt
+
+      # Lint, formatting and types gate the job like the tests (ADR-0009). Settings in
+      # backend/pyproject.toml. Each runs even if the one before failed, so one run shows all.
+      - name: Lint (ruff)
+        working-directory: backend
+        run: ruff check --output-format=github .
+
+      - name: Format (ruff)
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        run: ruff format --check --diff .
+
+      # Static only: mypy reads the source and runs none of it (no settings, no database).
+      - name: Types (mypy)
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        run: mypy
 
       # The CLAUDE.md test command: no .env loading, a throwaway database, a dummy signing key.
       - name: Tests (SQLite)
+        if: ${{ !cancelled() }}
         working-directory: backend
         env:
           PYTHON_DOTENV_DISABLED: '1'
