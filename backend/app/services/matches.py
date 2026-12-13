@@ -1,5 +1,7 @@
 """The match list query, shared by `GET /matches` and `app.scripts.explain_matches`."""
 
+from typing import cast
+
 from sqlalchemy import Select, or_, select
 
 from app.models import Match, UserMatch
@@ -21,4 +23,7 @@ def matches_page_query(
     if hide_done:
         # Same SQL as before 2.0 style (`= false OR IS NULL`), so the query plan is unchanged.
         stmt = stmt.where(or_(UserMatch.is_done == False, UserMatch.is_done.is_(None)))  # noqa: E712
-    return stmt.order_by(Match.utc_date.desc()).offset(offset).limit(limit)
+    page = stmt.order_by(Match.utc_date.desc()).offset(offset).limit(limit)
+    # SQLAlchemy types the column as `bool` (it's NOT NULL in user_matches); the outer join
+    # makes it None for matches without a row, which the declared return type says.
+    return cast(Select[tuple[Match, bool | None]], page)

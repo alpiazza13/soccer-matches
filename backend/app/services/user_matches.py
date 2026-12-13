@@ -1,11 +1,17 @@
 """Per-user match state (`user_matches`)."""
 
+from collections.abc import Callable
+
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.models import UserMatch, utc_now
 
-_INSERTS = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}
+# Both dialects' Insert have on_conflict_do_update() and .excluded; the generic one has neither.
+_INSERTS: dict[str, Callable[..., postgresql.Insert | sqlite.Insert]] = {
+    "postgresql": postgresql.insert,
+    "sqlite": sqlite.insert,
+}
 
 
 def set_match_done(db: Session, user_id: int, match_id: int, is_done: bool) -> None:

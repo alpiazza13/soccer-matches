@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
@@ -11,7 +13,8 @@ DATABASE_URL = get_settings().database_url
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL is set but empty: give it a database URL.")
 
-engine_args = {}
+engine_args: dict[str, Any] = {}
+driver: str | None
 try:
     driver = make_url(DATABASE_URL).get_backend_name()
 except Exception:

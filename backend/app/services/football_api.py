@@ -61,7 +61,7 @@ class FootballAPIClient:
             )
 
         self.headers = {"X-Auth-Token": self.api_token}
-        self.last_request_time = 0
+        self.last_request_time = 0.0
         self.min_request_interval = 6.0  # 10 calls per minute = 6 seconds between calls
 
         # Dependency injection for testability

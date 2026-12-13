@@ -109,7 +109,7 @@ def login_for_access_token(
         valid, new_hash = verify_and_update_password(
             form_data.password, user.hashed_password, user_id=user.id
         )
-    if not valid:
+    if not valid or user is None:
         # Unknown emails count too, so a 429 doesn't tell whether an account exists.
         login_attempts.record_failure(db, now)
         raise _invalid_credentials()
