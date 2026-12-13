@@ -7,6 +7,10 @@ on:
   # Allows manual runs from the GitHub Actions UI
   workflow_dispatch:
 
+# Read the code, nothing else (the job only needs the DATABASE_URL secret), as in ci.yml.
+permissions:
+  contents: read
+
 jobs:
   run-weekly-script:
     runs-on: ubuntu-latest
