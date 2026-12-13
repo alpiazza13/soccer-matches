@@ -57,7 +57,9 @@ class FootballAPIClient:
             datetime_provider: Provider for datetime operations. If not provided,
                               uses SystemDatetimeProvider.
         """
-        self.api_token = api_token or get_settings().football_data_api_token
+        # Stripped: a pasted secret often ends in a newline, which http.client refuses with an
+        # error that quotes the header value, so the token would reach the logs (#15 review).
+        self.api_token = (api_token or get_settings().football_data_api_token or "").strip()
         if not self.api_token:
             raise ValueError(
                 "API token is required. Set FOOTBALL_DATA_API_TOKEN environment variable."

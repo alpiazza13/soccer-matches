@@ -22,6 +22,20 @@ class TestFootballAPIClient:
         assert client.api_token == api_token
         assert client.headers == {"X-Auth-Token": api_token}
 
+    def test_init_strips_whitespace_from_the_token(self, monkeypatch):
+        """A pasted secret with a trailing newline would make http.client raise an error
+        quoting the header value, which logger.exception would then log."""
+        monkeypatch.setattr(
+            "app.services.football_api.get_settings",
+            lambda: Settings(football_data_api_token=" settings-token\n"),
+        )
+        client = FootballAPIClient()
+        assert client.headers == {"X-Auth-Token": "settings-token"}
+
+    def test_init_whitespace_only_token_raises_error(self):
+        with pytest.raises(ValueError, match="API token is required"):
+            FootballAPIClient(api_token=" \n")
+
     def test_init_without_api_token_raises_error(self, monkeypatch):
         """Test that initialization without API token raises ValueError."""
         monkeypatch.setattr(
