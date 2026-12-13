@@ -33,6 +33,13 @@ docker compose up --build               # after a change to backend/requirements
 ```
 A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`). `tests/test_compose.py` fails until it has one (or is listed there as not needed).
 
+**Try the sign-in lockout** (#12, CODEBASE §3). In the browser: create an account, sign out, sign in with a wrong password 5 times ("Incorrect email or password"), then a 6th time, even with the right password: "Too many failed sign-in attempts. Try again in 15 minutes." Another email still signs in. With curl, which also shows the `Retry-After` header (seconds):
+```
+curl -si -X POST localhost:8000/token -d 'username=you@example.com&password=wrong' | grep -iE '^HTTP|^retry-after'
+docker compose exec db psql -U postgres -d matches -c "SELECT email, ip, attempted_at FROM login_attempts"   # one row per failure
+docker compose exec db psql -U postgres -d matches -c "DELETE FROM login_attempts"                            # unlock everyone
+```
+
 **Tests against it.** Use the usual test command with the Compose Postgres; the tests create and use their own `test_<branch>` database there, never `matches`:
 ```
 cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/test ../venv/bin/python -m pytest -q
