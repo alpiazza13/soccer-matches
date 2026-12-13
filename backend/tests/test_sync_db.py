@@ -9,19 +9,20 @@ from app.schemas import CompetitionSchema, MatchSchema, ScoreSchema, ScoreValues
 from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.scripts import sync_db
 
-def test_get_sync_start_date_empty_db():
-    mock_db = MagicMock()
-    mock_db.query.return_value.order_by.return_value.first.return_value = None
-    result = get_sync_start_date(mock_db)
+def test_get_sync_start_date_empty_db(db_session):
+    result = get_sync_start_date(db_session)
     assert result == DEFAULT_SYNC_START_DATE
 
-def test_get_sync_start_date_with_existing_match(mock_db):
+def test_get_sync_start_date_with_existing_match(db_session):
+    """Counts back from the latest match, not the first one inserted."""
     latest_match_date = datetime(2026, 1, 15)
-    mock_match = MagicMock(spec=Match)
-    mock_match.utc_date = latest_match_date
-    mock_db.query.return_value.order_by.return_value.first.return_value = mock_match
-    result = get_sync_start_date(mock_db)
-    
+    db_session.add_all([
+        Match(external_id=910001, utc_date=latest_match_date),
+        Match(external_id=910002, utc_date=datetime(2025, 6, 1)),
+    ])
+    db_session.flush()
+    result = get_sync_start_date(db_session)
+
     expected_date = (latest_match_date - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
     assert result == expected_date
 

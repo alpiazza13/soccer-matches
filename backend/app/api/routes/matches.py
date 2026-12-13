@@ -1,7 +1,8 @@
 """Match routes: the paginated list and the per-user completion toggle."""
-from typing import List, cast
+from typing import List
 
 from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import Match as MatchModel
@@ -22,10 +23,10 @@ def read_matches(
 ):
     """Return matches, newest first, with the current user's `is_done` state."""
     try:
-        query = matches_page_query(db, cast(int, current_user.id), hide_done, limit, offset)
+        stmt = matches_page_query(current_user.id, hide_done, limit, offset)
 
         results = []
-        for match_obj, is_done_flag in query.all():
+        for match_obj, is_done_flag in db.execute(stmt).all():
             schema_data = MatchSchema.model_validate(match_obj)
             schema_data.is_done = bool(is_done_flag)
             results.append(schema_data)
@@ -39,9 +40,9 @@ def read_matches(
 @router.post("/matches/{match_id}/status", response_model=UserMatchResponse)
 def toggle_match_done(match_id: int, is_done: bool, db: DbSession, current_user: CurrentUser):
     """Mark a match as done for the current user. `match_id` is the external_id."""
-    match = db.query(MatchModel).filter(MatchModel.external_id == match_id).first()
+    match = db.scalar(select(MatchModel).where(MatchModel.external_id == match_id))
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    set_match_done(db, user_id=cast(int, current_user.id), match_id=cast(int, match.id), is_done=is_done)
-    return UserMatchResponse(user_id=cast(int, current_user.id), match_id=match_id, is_done=is_done)
+    set_match_done(db, user_id=current_user.id, match_id=match.id, is_done=is_done)
+    return UserMatchResponse(user_id=current_user.id, match_id=match_id, is_done=is_done)

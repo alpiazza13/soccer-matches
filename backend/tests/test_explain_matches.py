@@ -54,7 +54,7 @@ def test_main_refuses_before_connecting(monkeypatch):
 @pytest.mark.parametrize("hide_done", [False, True])
 def test_page_query_sql_is_the_route_query(hide_done):
     """It compiles `matches_page_query`, the function `GET /matches` runs."""
-    sql = page_query_sql(test_engine, user_id=7, hide_done=hide_done)
+    sql = page_query_sql(user_id=7, hide_done=hide_done)
     assert "LEFT OUTER JOIN user_matches ON matches.id = user_matches.match_id AND user_matches.user_id = 7" in sql
     assert "ORDER BY matches.utc_date DESC" in sql
     assert "LIMIT 20" in sql
@@ -83,7 +83,7 @@ def test_seed_and_explain_on_postgres():
 
             # The app can list the seeded data: every row serializes like GET /matches does it.
             with Session(engine) as db:
-                rows = matches_page_query(db, user_id=1, hide_done=False, limit=100, offset=0).all()
+                rows = db.execute(matches_page_query(user_id=1, hide_done=False, limit=100, offset=0)).all()
                 assert len(rows) == 100
                 for match, _ in rows:
                     MatchSchema.model_validate(match)

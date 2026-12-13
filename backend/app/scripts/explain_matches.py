@@ -17,7 +17,6 @@ from datetime import datetime, timedelta
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.services.matches import matches_page_query
@@ -78,11 +77,10 @@ def seed(engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 
     return {"matches": n_matches, "users": n_users, "user_matches": len(user_matches)}
 
 
-def page_query_sql(engine: Engine, user_id: int, hide_done: bool, limit: int = 20) -> str:
+def page_query_sql(user_id: int, hide_done: bool, limit: int = 20) -> str:
     """The route's own query (first page), as Postgres SQL with the values filled in."""
-    with Session(engine) as db:
-        query = matches_page_query(db, user_id=user_id, hide_done=hide_done, limit=limit, offset=0)
-        return str(query.statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, offset=0)
+    return str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 
 def explain(engine: Engine, user_id: int = 1) -> str:
@@ -91,7 +89,7 @@ def explain(engine: Engine, user_id: int = 1) -> str:
     with engine.connect() as conn:
         lines.append(f"-- matches: {conn.execute(text('SELECT count(*) FROM matches')).scalar()}")
         for hide_done in (False, True):
-            sql = page_query_sql(engine, user_id, hide_done)
+            sql = page_query_sql(user_id, hide_done)
             conn.execute(text(sql)).all()  # warm the cache once, so the timing isn't a cold read
             plan = conn.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + sql)).scalars().all()
             lines += ["", f"-- hide_done={str(hide_done).lower()}, user {user_id}", *plan]
