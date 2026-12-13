@@ -24,7 +24,7 @@
 	3. Set the `target_metadata` variable to equal `Base.metadata`
 4. Run this command in project root to tell Alembic to make the Supabase database match the Models defined in the code: `alembic revision --autogenerate -m "create initial tables"`. Should see a new file under `alembic/versions` with create table scripts.
 	- I had to make more changes to `alembic/env.py` to get it working, see that file for reference. I also had change Supabase to use Transaction Poller instead of Direct Connection.
-5. Tell Supabase to actually create the tables by running `alembic upgrade head`. This runs the latest file in the `alembic/versions` folder and runs that scrip to create the tables. Can see the tables created in Alembic under the "Table Editor" section.
+5. Tell Supabase to actually create the tables by running `alembic upgrade head`. (Initial setup, when `.env` pointed at Supabase. Today `backend/.env` points at the local database: see [Applying a migration to production](#applying-a-migration-to-production).) This runs the latest file in the `alembic/versions` folder and runs that scrip to create the tables. Can see the tables created in Alembic under the "Table Editor" section.
 
 ### Creating Local Test Database
 1. Check if PostgreSQL is installed on computer using `psql --version` (I ran all these commands from root of project)
@@ -61,7 +61,26 @@ docker exec test-postgres psql -U postgres -c "DROP DATABASE migration_check"
 ```
 (from the repo root). `PYTHON_DOTENV_DISABLED=1` keeps Alembic from reading `backend/.env`, so it can only reach the URL on the line. `alembic check` should print `No new upgrade operations detected.`: the migrations build exactly what `models.py` describes. `backend/tests/test_migrations.py` does all of this on every test run (SQLite, and Postgres with `TEST_DATABASE_URL`); add a case there for a migration that changes data.
 
-Before applying a migration to production, `alembic current` against it (owner only) shows which revision it's at; it should be the new migration's `down_revision`.
+### Applying a migration to production
+Owner only (CLAUDE.md rule 1). **A plain `alembic upgrade head` from the repo root does not reach production**: Alembic reads `DATABASE_URL` from `backend/.env`, which points at your local database. Pass the production URL on the command line instead, from the clipboard, so it never appears in the command, your shell history or an agent session. This happened with #12: the migration went to the local database, the deploy went out, and every sign-in on the live site returned `500` (`relation "login_attempts" does not exist`) until the API Lambda's database was migrated too.
+
+1. Copy the API Lambda's `DATABASE_URL`: AWS console → Lambda → `soccer-match-tracker-api` → Configuration → Environment variables. That is the database the live API uses.
+2. Check the clipboard holds the production (Supabase) URL, without showing it. This should print `1`; `0` means stop and copy it again from the Lambda console (a URL from `backend/.env` points at your local database and prints `0`):
+   ```
+   pbpaste | grep -ci '^postgres.*supabase'
+   ```
+3. From the repo root (the main folder, on an up-to-date `main`), see where production is. It should print the `down_revision` of the PR's first new migration; if it prints anything else, stop:
+   ```
+   PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic current
+   ```
+4. Apply it, then run step 3 again: it should print the new revision with `(head)`.
+   ```
+   PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
+   ```
+
+Type these commands rather than copying them: copying a command replaces the URL in the clipboard, and Alembic then fails with `Could not parse SQLAlchemy URL` (before connecting, so nothing changes). `PYTHON_DOTENV_DISABLED=1` makes Alembic ignore `backend/.env` entirely, so it can only reach the URL on the line; an empty clipboard makes it refuse to start instead of falling back to another database. None of these commands print the password (a connection error shows the host and port).
+
+Order: usually **before** the backend deploy ([github_actions_deploy.md](../hosting/github_actions_deploy.md)), so the new code finds its tables and columns; the PR's Release section says which. After the deploy, check a route that uses the changed tables on the live API, not only `/health`, which never touches the database (for #12: a sign-in with a made-up email and a wrong password returns `401`, not `500`).
 
 ## Resetting Alembic History and Rebuilding Database
 ### Step 1: Clear out the old version files
@@ -92,43 +111,35 @@ GRANT ALL ON SCHEMA public TO authenticated;
 
 Because your Supabase database is now completely empty, running the autogenerate command while pointing to it will force Alembic to look at your current Python models and write a single, clean file to build everything from scratch.
 
-Run this in your Mac terminal **and ensure .env is pointed to Supabase DB**:
-
-Bash
+Run this in your Mac terminal **against the Supabase database**, from the repo root. First copy the production URL and check it (steps 1–2 of [Applying a migration to production](#applying-a-migration-to-production)); type the commands below rather than copying them, so the clipboard keeps the URL. Don't edit `backend/.env`: it stays pointed at your local database.
 
 ```
-alembic revision --autogenerate -m "initial_schema_baseline"
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic revision --autogenerate -m "initial_schema_baseline"
 ```
 
 Open this newly generated file inside `alembic/versions/`. You will see it contains a single `upgrade()` function that sequentially builds all your tables (`competitions`, `teams`, `matches`, `users`, `user_matches`) and sets up their constraints correctly in one shot.
 
 ### Step 4: Run the Migration
 
-Execute the upgrade command to apply your clean baseline schema to Supabase:
-
-Bash
+Apply the clean baseline schema to Supabase, the same way (a plain `alembic upgrade head` would update your local database instead):
 
 ```
-alembic upgrade head
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL="$(pbpaste)" venv/bin/alembic upgrade head
 ```
 
+### Step 5: Reset your local database
 
-### Step 5. Wipe the local SQLite file
-
-Since you are nuking the migration history files anyway, delete your local SQLite database file so it doesn't contain old tracking metadata:
-
-Bash
-
+Your local database still has the old tables and an `alembic_version` row for a revision Step 1 deleted, so the next upgrade would fail with `Can't locate revision`. Empty it like Step 2, but locally: run this against the database `backend/.env` points at (e.g. in TablePlus, or `psql` with that database), never in the Supabase SQL Editor this time. It's Step 2 without the `anon` and `authenticated` grants: those roles exist only on Supabase.
 ```
-rm test_db.sqlite
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+GRANT ALL ON SCHEMA public TO postgres;
 ```
 
-### Step 6. Sync your Local SQLite
+### Step 6: Sync your local database
 
-Now, switch your `.env` file's `DATABASE_URL` back to your local SQLite path (`sqlite:///./test_db.sqlite`). Then, run the exact same upgrade command:
-
-Bash
+`backend/.env` points at your local database, so the plain upgrade command builds it from the new baseline:
 
 ```
-alembic upgrade head
+venv/bin/alembic upgrade head
 ```

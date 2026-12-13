@@ -4,7 +4,7 @@
 
 - **Only you run it.** It has no automatic trigger: you start it in the Actions tab, and it then waits for your approval before touching AWS. Agents never trigger or approve it (CLAUDE.md rule 4). The approval stops other people and unattended runs; it can't stop an agent session that uses your `gh` login, which could start and approve a run through the API. For agents, rule 4 (and `.claude/settings.json`'s deny on `gh workflow run`, which only covers that one command) is the control.
 - **No stored AWS keys.** Each run gets credentials that expire after an hour. GitHub signs a token saying "this run is in the `production` environment of `alpiazza13/soccer-matches`", and AWS exchanges it for a role that can do only this deploy (this is called OIDC).
-- **Migrations are not part of it.** If the change has one, run `alembic upgrade head` against production yourself first, as before ([database.md](../backend/database.md)).
+- **Migrations are not part of it.** If the change has one, run it against production yourself first, with the API Lambda's `DATABASE_URL` ([database.md](../backend/database.md#applying-a-migration-to-production)): a plain `alembic upgrade head` reaches your local database, not production.
 
 A run, without `image_tag`:
 1. `test`: the backend job from `ci.yml` (the suite on SQLite, then on Postgres), on the commit being deployed.
