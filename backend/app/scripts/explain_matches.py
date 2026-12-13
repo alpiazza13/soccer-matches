@@ -9,6 +9,7 @@ query plan".
         ../venv/bin/python -m app.scripts.explain_matches seed 200000
     ... -m app.scripts.explain_matches explain
 """
+
 import argparse
 import json
 import random
@@ -24,21 +25,35 @@ from app.utils.local_postgres import check_local_postgres_url
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 # A score `MatchSchema` accepts, so the app can list the seeded matches too (docs/backend/local_testing.md).
-SCORE = json.dumps({"winner": "HOME_TEAM", "duration": "REGULAR",
-                    "fullTime": {"home": 1, "away": 0}, "halfTime": {"home": 1, "away": 0}})
+SCORE = json.dumps(
+    {
+        "winner": "HOME_TEAM",
+        "duration": "REGULAR",
+        "fullTime": {"home": 1, "away": 0},
+        "halfTime": {"home": 1, "away": 0},
+    }
+)
 NAME_PREFIX = "explain_"
 
 
 def check_explain_url(url: str) -> URL:
     """Refuse anything but a local Postgres database named `explain_*`. Never echoes the URL."""
-    parsed = check_local_postgres_url(url, setting="DATABASE_URL", allowed_hosts=LOCAL_HOSTS,
-                                      why="explain_matches empties its tables")
+    parsed = check_local_postgres_url(
+        url,
+        setting="DATABASE_URL",
+        allowed_hosts=LOCAL_HOSTS,
+        why="explain_matches empties its tables",
+    )
     if not (parsed.database or "").startswith(NAME_PREFIX):
-        raise RuntimeError(f"explain_matches only runs on a database named {NAME_PREFIX}*: seed empties its tables.")
+        raise RuntimeError(
+            f"explain_matches only runs on a database named {NAME_PREFIX}*: seed empties its tables."
+        )
     return parsed
 
 
-def seed(engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 0.05, rng_seed: int = 10) -> dict:
+def seed(
+    engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 0.05, rng_seed: int = 10
+) -> dict:
     """Empty the tables, then insert made-up competitions, teams, users, matches
     (dates spread over 2015–2026) and, per user, rows for `done_share` of the
     matches (80% done). Returns the row counts."""
@@ -46,8 +61,13 @@ def seed(engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 
     start = datetime(2015, 1, 1)
     span = (datetime(2027, 1, 1) - start).total_seconds()
     matches = [
-        {"ext": 500000 + i, "d": start + timedelta(seconds=rnd.random() * span),
-         "h": rnd.randint(1, 100), "a": rnd.randint(1, 100), "c": rnd.randint(1, 5)}
+        {
+            "ext": 500000 + i,
+            "d": start + timedelta(seconds=rnd.random() * span),
+            "h": rnd.randint(1, 100),
+            "a": rnd.randint(1, 100),
+            "c": rnd.randint(1, 5),
+        }
         for i in range(n_matches)
     ]
     per_user = int(n_matches * done_share)
@@ -57,20 +77,47 @@ def seed(engine: Engine, n_matches: int, n_users: int = 20, done_share: float = 
         for m in rnd.sample(range(1, n_matches + 1), per_user)
     ]
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE user_matches, matches, teams, competitions, users RESTART IDENTITY CASCADE"))
-        conn.execute(text("INSERT INTO competitions (id, external_id, name, code) "
-                          "SELECT g, 2000 + g, 'Comp ' || g, 'C' || g FROM generate_series(1, 5) g"))
-        conn.execute(text("INSERT INTO teams (id, external_id, name) "
-                          "SELECT g, 100 + g, 'Team ' || g FROM generate_series(1, 100) g"))
-        conn.execute(text("INSERT INTO users (email, hashed_password, is_active, is_verified, hide_scores) "
-                          "SELECT 'user' || g || '@example.com', 'not-a-hash', true, false, false "
-                          "FROM generate_series(1, :n) g"), {"n": n_users})
-        conn.execute(text("INSERT INTO matches (external_id, utc_date, status, home_team_id, away_team_id, "
-                          "competition_id, score, created_at) VALUES (:ext, :d, 'FINISHED', :h, :a, :c, "
-                          "CAST(:score AS json), now())"), [{**m, "score": SCORE} for m in matches])
+        conn.execute(
+            text(
+                "TRUNCATE user_matches, matches, teams, competitions, users RESTART IDENTITY CASCADE"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO competitions (id, external_id, name, code) "
+                "SELECT g, 2000 + g, 'Comp ' || g, 'C' || g FROM generate_series(1, 5) g"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO teams (id, external_id, name) "
+                "SELECT g, 100 + g, 'Team ' || g FROM generate_series(1, 100) g"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO users (email, hashed_password, is_active, is_verified, hide_scores) "
+                "SELECT 'user' || g || '@example.com', 'not-a-hash', true, false, false "
+                "FROM generate_series(1, :n) g"
+            ),
+            {"n": n_users},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO matches (external_id, utc_date, status, home_team_id, away_team_id, "
+                "competition_id, score, created_at) VALUES (:ext, :d, 'FINISHED', :h, :a, :c, "
+                "CAST(:score AS json), now())"
+            ),
+            [{**m, "score": SCORE} for m in matches],
+        )
         if user_matches:
-            conn.execute(text("INSERT INTO user_matches (user_id, match_id, is_done, last_updated) "
-                              "VALUES (:u, :m, :done, now())"), user_matches)
+            conn.execute(
+                text(
+                    "INSERT INTO user_matches (user_id, match_id, is_done, last_updated) "
+                    "VALUES (:u, :m, :done, now())"
+                ),
+                user_matches,
+            )
     # Fresh statistics, so the planner sees the real table sizes.
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.execute(text("VACUUM ANALYZE"))
@@ -110,7 +157,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "seed":
             counts = seed(engine, args.matches, n_users=args.users)
-            print(f"seeded {counts['matches']} matches, {counts['users']} users, {counts['user_matches']} user_matches")
+            print(
+                f"seeded {counts['matches']} matches, {counts['users']} users, {counts['user_matches']} user_matches"
+            )
         else:
             print(explain(engine, user_id=args.user_id))
     finally:

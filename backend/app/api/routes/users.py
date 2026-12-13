@@ -1,7 +1,7 @@
 """Account routes: sign-up, login, profile, deletion and settings."""
-from typing import Annotated
 
 from datetime import timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
@@ -11,7 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import CurrentUser, DbSession
 from app.config import Settings, get_settings
 from app.models import User as UserModel
-from app.schemas import ErrorDetail, MessageResponse, Token, UserCreate, UserResponse, UserSettingsUpdate
+from app.schemas import (
+    ErrorDetail,
+    MessageResponse,
+    Token,
+    UserCreate,
+    UserResponse,
+    UserSettingsUpdate,
+)
 from app.services import login_attempts
 from app.utils.security import create_access_token, hash_password, verify_and_update_password
 from app.utils.time_provider import DatetimeProvider, get_utc_clock
@@ -34,7 +41,7 @@ def create_user(user: UserCreate, db: DbSession):
         db.refresh(new_user)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise HTTPException(status_code=400, detail="Email already registered") from None
 
     return new_user
 
@@ -92,7 +99,7 @@ def login_for_access_token(
             status_code=429,
             detail=login_attempts.blocked_message(blocked.retry_after),
             headers={"Retry-After": str(blocked.retry_after)},
-        )
+        ) from None
 
     # Find user by email (OAuth2 uses 'username' field for the login ID)
     user = db.scalar(select(UserModel).where(UserModel.email == form_data.username))
@@ -102,7 +109,7 @@ def login_for_access_token(
         valid, new_hash = verify_and_update_password(
             form_data.password, user.hashed_password, user_id=user.id
         )
-    if not valid:
+    if not valid or user is None:
         # Unknown emails count too, so a 429 doesn't tell whether an account exists.
         login_attempts.record_failure(db, now)
         raise _invalid_credentials()

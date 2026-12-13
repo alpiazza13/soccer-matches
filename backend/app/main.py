@@ -1,14 +1,16 @@
 from contextlib import asynccontextmanager
 
-from mangum import Mangum
-
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from mangum import Mangum
 
 from app.api.routes import matches, sync, users
 from app.config import get_settings
+from app.logging_config import configure_logging
+
+configure_logging()
 
 
 @asynccontextmanager
@@ -58,7 +60,7 @@ app.include_router(sync.router)
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
     """
-    Overrides the default 422 error response to provide a 
+    Overrides the default 422 error response to provide a
     cleaner message for the frontend.
     """
     errors = exc.errors()
@@ -67,7 +69,7 @@ async def validation_exception_handler(request, exc):
 
     # Grab the first error in the list
     first_error = errors[0]
-    
+
     # field name is usually the last item in the 'loc' tuple (e.g., 'email' or 'password')
     field = str(first_error.get("loc", ["field"])[-1])
     msg = first_error.get("msg", "Invalid value")
@@ -84,10 +86,11 @@ async def validation_exception_handler(request, exc):
     )
 
 
-
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="127.0.0.1", port=8000)
 
-# Standardize the Mangum handler wrapper for AWS Lambda execution
-handler = Mangum(app)
+# The API Lambda's handler. lifespan="off": the app's lifespan does nothing, and Mangum would
+# otherwise run it, and log five INFO lines about it, on every request.
+handler = Mangum(app, lifespan="off")

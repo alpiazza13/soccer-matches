@@ -123,4 +123,4 @@ The Compose stack ([local_testing.md](backend/local_testing.md#run-the-whole-app
 
 A local Postgres server for the tests (`docs/backend/local_testing.md`) is shared too, but each test run drops all tables in its database, so `conftest.py` gives every branch its own: the branch `feature-league-filter` uses `test_feature_league_filter`. Two sessions on different branches can run the Postgres tests at once; two runs on the same branch can't. These databases stay on the server after a worktree is removed; `docker stop test-postgres` removes them all.
 
-Because the venv is shared, a branch that changes `backend/requirements.txt` changes it for everyone once installed; reinstall from `main` after that branch is merged or dropped.
+Because the venv is shared, a branch that changes `backend/requirements.txt` or `backend/requirements-dev.txt` changes it for everyone once installed; reinstall from `main` (`venv/bin/pip install -r backend/requirements-dev.txt`) after that branch is merged or dropped.

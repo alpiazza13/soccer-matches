@@ -1,4 +1,3 @@
-import pytest
 from app.models import User, UserMatch
 
 
@@ -8,7 +7,9 @@ def test_user_mark_match_as_done(db_session, persisted_match):
     db_session.add(user)
     db_session.commit()
 
-    user_match = UserMatch(user_id=user.id, match_id=persisted_match.id, is_done=True, notes="What a game!")
+    user_match = UserMatch(
+        user_id=user.id, match_id=persisted_match.id, is_done=True, notes="What a game!"
+    )
     db_session.add(user_match)
     db_session.commit()
 

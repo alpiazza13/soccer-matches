@@ -14,8 +14,10 @@ Soccer Matches ("Matches Queue") is a FastAPI + SQLAlchemy backend (`backend/`),
 
 ## Commands
 Run from the repo root (the main folder or a worktree) unless noted. The Python virtualenv is `venv/` at the root; in a worktree it's a link to the main folder's.
+- Backend dev install (tests, ruff, mypy, uvicorn, alembic): `venv/bin/pip install -r backend/requirements-dev.txt`. `backend/requirements.txt` is runtime only (the Lambda image and the scheduled job): a package the app imports goes there, a tool goes in `requirements-dev.txt`, both pinned ([requirements.md](docs/backend/requirements.md)).
 - Backend tests: `cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q` (one file: add `tests/test_main.py`). The variables turn off `backend/.env` loading entirely, so no real token or database can be used, and the command also works on a fresh clone.
 - Backend tests against Postgres (production's database; CI runs both): start a throwaway server once with `docker run --rm -d --name test-postgres -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:16`, then add `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres` to the test command. `conftest.py` refuses any host but `localhost`, `127.0.0.1` or `postgres` (and any query string), and uses its own database `test_<branch>` on that server (created if missing), so parallel worktrees don't drop each other's tables. Tests marked `postgres_only` are skipped on SQLite.
+- Backend lint, format and types (CI fails on any finding; settings in `backend/pyproject.toml`): `cd backend && ../venv/bin/ruff check . && ../venv/bin/ruff format --check . && ../venv/bin/mypy`. `ruff check --fix .` and `ruff format .` apply the fixes. `app/scripts/weekly_query.py` is excluded from all three: leave it as it is.
 - Frontend lint: `cd frontend && npm run lint`. It must report 0 errors: CI fails on any (warnings don't fail it).
 - Frontend tests: `cd frontend && npm test` (Vitest in jsdom; one file: `npm test -- tests/MatchCard.test.tsx`). MSW fakes the backend, and a request without a handler fails the test, so they need no server, database or `.env`. How-to: [docs/frontend/local_testing.md](docs/frontend/local_testing.md#component-tests).
 - Frontend types: `cd frontend && npx tsc --noEmit`.
@@ -28,7 +30,7 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 - Run locally without Docker: backend `cd backend && ../venv/bin/uvicorn app.main:app --reload` (port 8000; it uses `backend/.env` on purpose, so first check, without printing the value, that `DATABASE_URL` doesn't point at Supabase); frontend `cd frontend && npm run dev` (port 3000). More in [docs/backend/local_testing.md](docs/backend/local_testing.md).
 
 ## Every change
-- Backend tests and frontend tests pass, `tsc` is clean, and lint has no errors, locally and in CI on the PR.
+- Backend tests and frontend tests pass, ruff and mypy are clean, `tsc` is clean, and lint has no errors, locally and in CI on the PR.
 - API change (a route, its parameters, or a schema in `backend/app/schemas.py`) → run `npm run gen:api` in `frontend/` and commit `frontend/types/api.ts`. Frontend code calls the backend through `frontend/lib/api.ts`, never a bare `fetch`.
 - New backend logic gets pytest tests in `backend/tests/`. Mock the football API and use the existing fixtures.
 - New frontend behaviour gets tests in `frontend/tests/`, with the backend faked through MSW (`tests/server.ts`).
@@ -47,5 +49,6 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 ## Conventions
 - Pydantic v2 schemas (`backend/app/schemas.py`) at the API boundary. SQLAlchemy models live in `backend/app/models.py`.
 - SQLAlchemy 2.0 style: columns are `Mapped[T] = mapped_column(...)`, and queries use `select()` with `db.scalar()`/`db.scalars()`/`db.execute()`, never `db.query()` (except the untouched `scripts/weekly_query.py`).
+- Backend code logs with `logger = logging.getLogger(__name__)`, never `print` (scripts that talk to a person at a terminal excepted); `except` blocks log the traceback (`logger.exception`, or `exc_info=` on a warning). Never log a token, `SECRET_KEY`, a password or a database URL. Entry points call `configure_logging()` (`app/logging_config.py`) once.
 - Time-dependent code takes a `TimeProvider` (`backend/app/utils/time_provider.py`) so tests can control the clock.
 - Frontend: TypeScript, App Router, Tailwind. API calls use `NEXT_PUBLIC_API_URL`.

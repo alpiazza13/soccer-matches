@@ -1,52 +1,57 @@
 """
 Pytest configuration and shared fixtures.
 """
-import os
-import pytest
-from unittest.mock import Mock, MagicMock
-from datetime import datetime
+
 import itertools
+import os
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
-from sqlalchemy import create_engine, event, select
-from sqlalchemy.orm import sessionmaker, Session
-from app.database import Base
-
-from app.models import Team, Match, Competition
-
-from app.utils.time_provider import TimeProvider, DatetimeProvider
-from app.utils.security import create_access_token, hash_password
-from app.schemas import CompetitionSchema, TeamSchema, MatchSchema, ScoreSchema, ScoreValues, UserCreate
+import pytest
 from fastapi.testclient import TestClient
-from app.main import app
-from app.database import get_db
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session
+
 from app.config import Settings, get_settings
+from app.database import Base, get_db
+from app.main import app
+from app.models import Competition, Match, Team
+from app.schemas import (
+    CompetitionSchema,
+    MatchSchema,
+    ScoreSchema,
+    ScoreValues,
+    TeamSchema,
+)
+from app.utils.security import create_access_token, hash_password
+from app.utils.time_provider import DatetimeProvider, TimeProvider
 from tests.postgres_test_db import prepare_postgres_test_database
 
 
 class MockTimeProvider(TimeProvider):
     """Mock time provider for testing."""
-    
+
     def __init__(self):
         self._current_time = 1000.0
         self._sleep_calls = []
-    
+
     def time(self) -> float:
         return self._current_time
-    
+
     def set_time(self, time: float):
         """Set the current time."""
         self._current_time = time
-    
+
     def advance_time(self, seconds: float):
         """Advance the current time by the given seconds."""
         self._current_time += seconds
-    
+
     def sleep(self, seconds: float) -> None:
         """Record sleep calls instead of actually sleeping."""
         self._sleep_calls.append(seconds)
         self._current_time += seconds
-    
+
     def get_sleep_calls(self):
         """Get list of sleep calls."""
         return self._sleep_calls
@@ -54,13 +59,13 @@ class MockTimeProvider(TimeProvider):
 
 class MockDatetimeProvider(DatetimeProvider):
     """Mock datetime provider for testing."""
-    
+
     def __init__(self, initial_datetime: datetime | None = None):
         self._current_datetime = initial_datetime or datetime(2024, 1, 15, 12, 0, 0)
-    
+
     def now(self) -> datetime:
         return self._current_datetime
-    
+
     def set_datetime(self, dt: datetime):
         """Set the current datetime."""
         self._current_datetime = dt
@@ -83,10 +88,12 @@ def mock_http_session() -> Mock:
     """Fixture providing a mock HTTP session."""
     return Mock()
 
+
 @pytest.fixture
 def mock_db():
     """Provides a fresh mock database session for every test."""
     return MagicMock()
+
 
 @pytest.fixture
 def sample_match_data() -> dict:
@@ -95,48 +102,23 @@ def sample_match_data() -> dict:
         "id": 123456,
         "utcDate": "2024-01-15T15:30:00Z",
         "status": "FINISHED",
-        "homeTeam": {
-            "name": "Arsenal FC",
-            "shortName": "Arsenal",
-            "tla": "ARS",
-            "id": 674
-        },
-        "awayTeam": {
-            "name": "Chelsea FC",
-            "shortName": "Chelsea",
-            "tla": "CHE",
-            "id": 3929
-        },
+        "homeTeam": {"name": "Arsenal FC", "shortName": "Arsenal", "tla": "ARS", "id": 674},
+        "awayTeam": {"name": "Chelsea FC", "shortName": "Chelsea", "tla": "CHE", "id": 3929},
         "score": {
-            "fullTime": {
-                "home": 2,
-                "away": 1
-            },
+            "fullTime": {"home": 2, "away": 1},
             "winner": "HOME_TEAM",
             "duration": "REGULAR",
-            "halfTime": {
-                "home": 1,
-                "away": 0
-            },
-            "extraTime": {
-                "home": 4,
-                "away": 3
-            },
+            "halfTime": {"home": 1, "away": 0},
+            "extraTime": {"home": 4, "away": 3},
         },
-        "competition": {
-            "id": 2001,
-            "name": "Premier League",
-            "code": "PL"
-        }
+        "competition": {"id": 2001, "name": "Premier League", "code": "PL"},
     }
 
 
 @pytest.fixture
 def sample_api_response(sample_match_data) -> dict:
     """Fixture providing sample API response."""
-    return {
-        "matches": [sample_match_data]
-    }
+    return {"matches": [sample_match_data]}
 
 
 @pytest.fixture
@@ -155,10 +137,7 @@ def user_payload():
 
     def _make(email: str | None = None, password: str = "long-enough-password"):
         i = next(counter)
-        return {
-            "email": email or f"user{i}@example.com",
-            "password": password
-        }
+        return {"email": email or f"user{i}@example.com", "password": password}
 
     return _make
 
@@ -177,21 +156,13 @@ def client_with_db(db_session):
 @pytest.fixture
 def sample_competition():
     """Provides a consistent competition object for testing."""
-    return CompetitionSchema(
-        id=2021, 
-        name="Premier League", 
-        code="PL"
-    )
+    return CompetitionSchema(id=2021, name="Premier League", code="PL")
+
 
 @pytest.fixture
 def sample_team():
     """Provides a consistent team object for testing."""
-    return TeamSchema(
-        id=64,
-        name="Liverpool FC",
-        short_name="Liverpool",
-        tla="LIV"
-    )
+    return TeamSchema(id=64, name="Liverpool FC", short_name="Liverpool", tla="LIV")
 
 
 @pytest.fixture
@@ -201,7 +172,12 @@ def sample_match() -> MatchSchema:
     away = TeamSchema(id=2, name="Away FC", short_name="Away", tla="AWY")
     comp = CompetitionSchema(id=2001, name="Premier League", code="PL")
     utc = datetime(2024, 1, 15, 15, 30, 0)
-    score = ScoreSchema(winner="HOME_TEAM", duration="REGULAR", fullTime=ScoreValues(home=2, away=1), halfTime=ScoreValues(home=1, away=0))
+    score = ScoreSchema(
+        winner="HOME_TEAM",
+        duration="REGULAR",
+        fullTime=ScoreValues(home=2, away=1),
+        halfTime=ScoreValues(home=1, away=0),
+    )
 
     return MatchSchema(
         match_id=123456,
@@ -210,22 +186,27 @@ def sample_match() -> MatchSchema:
         home_team=home,
         away_team=away,
         competition=comp,
-        score=score
+        score=score,
     )
+
 
 # One engine for the whole test session. By default a SQLite file; with TEST_DATABASE_URL, a
 # local Postgres, in this branch's own database `test_<branch>` (see postgres_test_db.py).
 _test_database_url = os.environ.get("TEST_DATABASE_URL")
 if _test_database_url is not None:
     if not _test_database_url:
-        raise RuntimeError("TEST_DATABASE_URL is set but empty: give a postgresql:// URL, or unset it to use SQLite.")
+        raise RuntimeError(
+            "TEST_DATABASE_URL is set but empty: give a postgresql:// URL, or unset it to use SQLite."
+        )
     # Sessions in UTC, like production (Supabase), whatever the local server's own time zone.
     test_engine = create_engine(
         prepare_postgres_test_database(_test_database_url, Path(__file__).parent),
         connect_args={"options": "-c timezone=UTC"},
     )
 else:
-    test_engine = create_engine("sqlite:///./test_db.sqlite", connect_args={"check_same_thread": False})
+    test_engine = create_engine(
+        "sqlite:///./test_db.sqlite", connect_args={"check_same_thread": False}
+    )
 
     # SAVEPOINTs on SQLite (db_session uses them): the pysqlite driver delays BEGIN on its own,
     # so a RELEASE SAVEPOINT would commit for real and rows would leak between tests. SQLAlchemy's
@@ -265,6 +246,7 @@ def setup_test_database():
     # Optional: Clean up after all tests are done
     # if os.path.exists("./test_db.sqlite"): os.remove("./test_db.sqlite")
 
+
 @pytest.fixture(scope="function")
 def db_session():
     """Each test gets its own transaction on the test_engine, rolled back at the end.
@@ -303,13 +285,14 @@ def persisted_match(db_session) -> Match:
         home_team_id=home.id,
         away_team_id=away.id,
         competition_id=comp.id,
-        score={"winner": "HOME_TEAM", "duration": "REGULAR", "fullTime": {"home": 2, "away": 1}}
+        score={"winner": "HOME_TEAM", "duration": "REGULAR", "fullTime": {"home": 2, "away": 1}},
     )
 
     db_session.add(match)
     db_session.commit()
     db_session.refresh(match)
     return match
+
 
 # A user id no test creates, for tokens whose user doesn't exist.
 NONEXISTENT_USER_ID = 999_999_999
@@ -333,7 +316,12 @@ def session_test_user():
     try:
         existing = session.scalar(select(User).where(User.email == email))
         if not existing:
-            user = User(email=email, hashed_password=hash_password(password), is_active=True, is_verified=True)
+            user = User(
+                email=email,
+                hashed_password=hash_password(password),
+                is_active=True,
+                is_verified=True,
+            )
             session.add(user)
             session.commit()
         else:
@@ -344,7 +332,13 @@ def session_test_user():
         conn.close()
 
     token = create_access_token(user_id=user_id)
-    return {"id": user_id, "email": email, "password": password, "headers": {"Authorization": f"Bearer {token}"}}
+    return {
+        "id": user_id,
+        "email": email,
+        "password": password,
+        "headers": {"Authorization": f"Bearer {token}"},
+    }
+
 
 @pytest.fixture
 def auth_headers(db_session):
@@ -358,6 +352,7 @@ def auth_headers(db_session):
         user = db_session.scalar(select(User).where(User.email == email))
         token = create_access_token(user_id=user.id if user else NONEXISTENT_USER_ID)
         return {"Authorization": f"Bearer {token}"}
+
     return _make
 
 
@@ -365,6 +360,7 @@ def auth_headers(db_session):
 def override_settings():
     """Serve routes that take `Depends(get_settings)` a `Settings` built from the
     given fields, e.g. `override_settings(env="production")`. Reads no `.env`."""
+
     def _override(**fields):
         settings = Settings(**fields)
         app.dependency_overrides[get_settings] = lambda: settings

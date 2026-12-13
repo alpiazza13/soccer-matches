@@ -1,4 +1,5 @@
 """One `user_matches` row per (user, match): the unique constraint and the upserting toggle (#10)."""
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,12 +22,17 @@ def make_user(db_session, email: str) -> User:
     return user
 
 
-def test_toggling_twice_leaves_one_row(client_with_db, db_session, persisted_match, session_test_user):
+def test_toggling_twice_leaves_one_row(
+    client_with_db, db_session, persisted_match, session_test_user
+):
     url = f"/matches/{persisted_match.external_id}/status"
     headers = session_test_user["headers"]
 
     for is_done in (True, True, False, True):
-        assert client_with_db.post(url, params={"is_done": is_done}, headers=headers).status_code == 200
+        assert (
+            client_with_db.post(url, params={"is_done": is_done}, headers=headers).status_code
+            == 200
+        )
 
     rows = rows_for(db_session, persisted_match.id)
     assert len(rows) == 1

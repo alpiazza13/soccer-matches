@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -31,18 +31,23 @@ def test_login_success(client_with_db, session_test_user):
 
 def test_login_invalid_credentials(client_with_db, session_test_user):
     """Test login failure with wrong password for existing session user."""
-    response = client_with_db.post("/token", data={"username": session_test_user["email"], "password": "wrong"})
+    response = client_with_db.post(
+        "/token", data={"username": session_test_user["email"], "password": "wrong"}
+    )
     assert response.status_code == 401
 
 
 def test_login_unknown_email(client_with_db):
-    response = client_with_db.post("/token", data={"username": "nobody@example.com", "password": "whatever-password"})
+    response = client_with_db.post(
+        "/token", data={"username": "nobody@example.com", "password": "whatever-password"}
+    )
     assert response.status_code == 401
 
 
 def test_login_token_subject_is_user_id(client_with_db, session_test_user):
     response = client_with_db.post(
-        "/token", data={"username": session_test_user["email"], "password": session_test_user["password"]}
+        "/token",
+        data={"username": session_test_user["email"], "password": session_test_user["password"]},
     )
 
     payload = jwt.decode(response.json()["access_token"], SECRET_KEY, algorithms=[ALGORITHM])
@@ -51,7 +56,8 @@ def test_login_token_subject_is_user_id(client_with_db, session_test_user):
 
 def test_login_token_works_on_a_protected_route(client_with_db, session_test_user):
     response = client_with_db.post(
-        "/token", data={"username": session_test_user["email"], "password": session_test_user["password"]}
+        "/token",
+        data={"username": session_test_user["email"], "password": session_test_user["password"]},
     )
     headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
 
@@ -65,13 +71,15 @@ def _bearer(claims: dict) -> dict:
 
 
 def _in(minutes: int) -> datetime:
-    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    return datetime.now(UTC) + timedelta(minutes=minutes)
 
 
 @pytest.mark.parametrize(
     "claims",
     [
-        pytest.param({"sub": "session_test_user@example.com", "exp": _in(60)}, id="email-sub-from-old-tokens"),
+        pytest.param(
+            {"sub": "session_test_user@example.com", "exp": _in(60)}, id="email-sub-from-old-tokens"
+        ),
         pytest.param({"exp": _in(60)}, id="no-sub"),
         pytest.param({"sub": "1"}, id="no-exp"),
     ],
@@ -83,7 +91,9 @@ def test_token_with_bad_claims_gets_401(client_with_db, session_test_user, claim
 
 
 def test_expired_token_gets_401(client_with_db, session_test_user):
-    token = create_access_token(user_id=session_test_user["id"], expires_delta=timedelta(minutes=-1))
+    token = create_access_token(
+        user_id=session_test_user["id"], expires_delta=timedelta(minutes=-1)
+    )
 
     response = client_with_db.get("/users/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
@@ -104,14 +114,18 @@ def _old_bcrypt_user(db_session, email: str, hashed_password: str = OLD_BCRYPT_H
 def test_login_with_old_bcrypt_hash_upgrades_it_to_argon2(client_with_db, db_session):
     user = _old_bcrypt_user(db_session, "bcrypt_user@example.com")
 
-    first = client_with_db.post("/token", data={"username": user.email, "password": OLD_BCRYPT_PASSWORD})
+    first = client_with_db.post(
+        "/token", data={"username": user.email, "password": OLD_BCRYPT_PASSWORD}
+    )
     assert first.status_code == 200
     db_session.refresh(user)
     assert user.hashed_password.startswith("$argon2id$")
 
     # The upgraded hash still accepts the same password, and isn't replaced again.
     upgraded = user.hashed_password
-    second = client_with_db.post("/token", data={"username": user.email, "password": OLD_BCRYPT_PASSWORD})
+    second = client_with_db.post(
+        "/token", data={"username": user.email, "password": OLD_BCRYPT_PASSWORD}
+    )
     assert second.status_code == 200
     db_session.refresh(user)
     assert user.hashed_password == upgraded
@@ -120,7 +134,9 @@ def test_login_with_old_bcrypt_hash_upgrades_it_to_argon2(client_with_db, db_ses
 def test_failed_login_leaves_old_bcrypt_hash_alone(client_with_db, db_session):
     user = _old_bcrypt_user(db_session, "bcrypt_wrong@example.com")
 
-    response = client_with_db.post("/token", data={"username": user.email, "password": "wrong-password"})
+    response = client_with_db.post(
+        "/token", data={"username": user.email, "password": "wrong-password"}
+    )
     assert response.status_code == 401
     db_session.refresh(user)
     assert user.hashed_password == OLD_BCRYPT_HASH
@@ -136,22 +152,30 @@ def test_login_with_long_password_against_bcrypt_hash_is_401_not_500(client_with
 def test_old_account_with_long_password_still_signs_in_and_upgrades(client_with_db, db_session):
     user = _old_bcrypt_user(db_session, "bcrypt_long_ok@example.com", LONG_OLD_BCRYPT_HASH)
 
-    response = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD})
+    response = client_with_db.post(
+        "/token", data={"username": user.email, "password": LONG_OLD_PASSWORD}
+    )
     assert response.status_code == 200
     db_session.refresh(user)
     assert user.hashed_password.startswith("$argon2id$")
 
     # Afterwards the whole password is what counts, not its first 72 bytes.
-    again = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD})
+    again = client_with_db.post(
+        "/token", data={"username": user.email, "password": LONG_OLD_PASSWORD}
+    )
     assert again.status_code == 200
-    cut = client_with_db.post("/token", data={"username": user.email, "password": LONG_OLD_PASSWORD[:72]})
+    cut = client_with_db.post(
+        "/token", data={"username": user.email, "password": LONG_OLD_PASSWORD[:72]}
+    )
     assert cut.status_code == 401
 
 
 def test_existing_short_password_account_can_still_sign_in(client_with_db, db_session):
     from app.utils.security import hash_password
 
-    user = User(email="short_pw@example.com", hashed_password=hash_password("sixsix"), is_active=True)
+    user = User(
+        email="short_pw@example.com", hashed_password=hash_password("sixsix"), is_active=True
+    )
     db_session.add(user)
     db_session.commit()
 

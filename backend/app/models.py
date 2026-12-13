@@ -4,7 +4,8 @@ Nullability comes from the annotation (`Mapped[str]` is NOT NULL, `Mapped[str | 
 is nullable) and must match the migrations: `alembic check` in tests/test_migrations.py
 fails on any difference.
 """
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
@@ -15,14 +16,16 @@ from app.database import Base
 
 def utc_now() -> datetime:
     """Current UTC time. Column defaults pass this function itself, so it runs on every write."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Team(Base):
     __tablename__ = "teams"
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    external_id: Mapped[int | None] = mapped_column(unique=True, index=True)  # ID from the Football API
+    external_id: Mapped[int | None] = mapped_column(
+        unique=True, index=True
+    )  # ID from the Football API
     name: Mapped[str] = mapped_column(String)
     short_name: Mapped[str | None] = mapped_column(String)
     tla: Mapped[str | None] = mapped_column(String(3))  # The 3-letter code (e.g., ARS)
@@ -34,6 +37,7 @@ class Team(Base):
     matches_as_away: Mapped[list["Match"]] = relationship(
         foreign_keys="[Match.away_team_id]", back_populates="away_team"
     )
+
 
 class Match(Base):
     __tablename__ = "matches"
@@ -51,13 +55,20 @@ class Match(Base):
     user_matches: Mapped[list["UserMatch"]] = relationship(back_populates="match")
 
     # Scores stored as JSON for flexibility
-    score: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # e.g., {"fullTime": {"home": 2, "away": 1}}
+    score: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON
+    )  # e.g., {"fullTime": {"home": 2, "away": 1}}
 
     competition: Mapped["Competition | None"] = relationship(back_populates="matches")
-    home_team: Mapped["Team | None"] = relationship(foreign_keys=[home_team_id], back_populates="matches_as_home")
-    away_team: Mapped["Team | None"] = relationship(foreign_keys=[away_team_id], back_populates="matches_as_away")
+    home_team: Mapped["Team | None"] = relationship(
+        foreign_keys=[home_team_id], back_populates="matches_as_home"
+    )
+    away_team: Mapped["Team | None"] = relationship(
+        foreign_keys=[away_team_id], back_populates="matches_as_away"
+    )
 
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utc_now)
+
 
 class Competition(Base):
     __tablename__ = "competitions"
@@ -69,6 +80,7 @@ class Competition(Base):
 
     matches: Mapped[list["Match"]] = relationship(back_populates="competition")
 
+
 class User(Base):
     __tablename__ = "users"
 
@@ -79,13 +91,17 @@ class User(Base):
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # For email verification
     hide_scores: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    user_matches: Mapped[list["UserMatch"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    user_matches: Mapped[list["UserMatch"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
 
 class UserMatch(Base):
     """
     The 'Join' table that tracks if a specific user has finished a specific match.
     At most one row per (user, match): the toggle route upserts on that constraint.
     """
+
     __tablename__ = "user_matches"
     __table_args__ = (
         UniqueConstraint("user_id", "match_id", name="uq_user_matches_user_id_match_id"),
@@ -97,10 +113,13 @@ class UserMatch(Base):
 
     is_done: Mapped[bool] = mapped_column(default=False)
     notes: Mapped[str | None] = mapped_column(String)  # Optional: for future 'take notes' feature
-    last_updated: Mapped[datetime | None] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
+    last_updated: Mapped[datetime | None] = mapped_column(
+        DateTime, default=utc_now, onupdate=utc_now
+    )
 
     user: Mapped["User"] = relationship(back_populates="user_matches")
     match: Mapped["Match"] = relationship(back_populates="user_matches")
+
 
 class SyncMetadata(Base):
     __tablename__ = "sync_metadata"
@@ -121,6 +140,7 @@ class LoginAttempt(Base):
     deleted whenever a new failure is recorded. Not linked to `users`: unknown
     emails are counted too.
     """
+
     __tablename__ = "login_attempts"
     __table_args__ = (
         Index("ix_login_attempts_email_attempted_at", "email", "attempted_at"),

@@ -26,4 +26,4 @@ Until now nothing ran on pull requests; the only workflow was the scheduled `wee
 - Until #16, a PR can add a lint error and still go green; the lint step's log shows it, and the reviewer checks lint locally.
 - Update (2026-12-11, #16): the lint errors are fixed and lint blocks (`continue-on-error` removed; still a step of `frontend`, so no ruleset change). The `frontend` job also runs the component tests (`npm test`).
 - CI's Node comes from `frontend/.nvmrc`; Amplify's Node is set separately in its build spec, so the two match only if that spec selects it (hosting tutorial, step 3).
-- Python 3.13 is pinned in two places (`backend/Dockerfile` and `ci.yml`); a Lambda runtime upgrade changes both. `weekly-query.yml` still uses 3.11.
+- Python 3.13 is pinned in two places (`backend/Dockerfile` and `ci.yml`); a Lambda runtime upgrade changes both. `weekly-query.yml` still uses 3.11. Update (2026-12-13, #15, [ADR-0009](0009-backend-lint-types-and-split-requirements.md)): `weekly-query.yml` runs 3.13 too.

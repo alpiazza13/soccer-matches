@@ -1,4 +1,5 @@
 """app.scripts.explain_matches: its local-only guard, the query it explains, and (Postgres) a small run."""
+
 import hashlib
 
 import pytest
@@ -8,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database import Base
 from app.schemas import MatchSchema
-from app.services.matches import matches_page_query
 from app.scripts import explain_matches
 from app.scripts.explain_matches import check_explain_url, explain, main, page_query_sql, seed
+from app.services.matches import matches_page_query
 from tests.conftest import test_engine
 
 
@@ -41,7 +42,10 @@ def test_check_explain_url_refuses_host_override_variables(monkeypatch, var):
 
 @pytest.mark.parametrize("host", ["localhost", "127.0.0.1"])
 def test_check_explain_url_accepts_local_explain_database(host):
-    assert check_explain_url(f"postgresql://u:pw@{host}:5433/explain_scratch").database == "explain_scratch"
+    assert (
+        check_explain_url(f"postgresql://u:pw@{host}:5433/explain_scratch").database
+        == "explain_scratch"
+    )
 
 
 def test_main_refuses_before_connecting(monkeypatch):
@@ -55,7 +59,10 @@ def test_main_refuses_before_connecting(monkeypatch):
 def test_page_query_sql_is_the_route_query(hide_done):
     """It compiles `matches_page_query`, the function `GET /matches` runs."""
     sql = page_query_sql(user_id=7, hide_done=hide_done)
-    assert "LEFT OUTER JOIN user_matches ON matches.id = user_matches.match_id AND user_matches.user_id = 7" in sql
+    assert (
+        "LEFT OUTER JOIN user_matches ON matches.id = user_matches.match_id AND user_matches.user_id = 7"
+        in sql
+    )
     assert "ORDER BY matches.utc_date DESC" in sql
     assert "LIMIT 20" in sql
     assert ("user_matches.is_done IS NULL" in sql) is hide_done
@@ -68,9 +75,11 @@ def test_seed_and_explain_on_postgres():
     with test_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as admin:
         admin.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         admin.execute(text(f'CREATE DATABASE "{name}"'))
-        engine = create_engine(check_explain_url(
-            test_engine.url.set(database=name).render_as_string(hide_password=False)
-        ))
+        engine = create_engine(
+            check_explain_url(
+                test_engine.url.set(database=name).render_as_string(hide_password=False)
+            )
+        )
         try:
             Base.metadata.create_all(engine)
 
@@ -83,7 +92,9 @@ def test_seed_and_explain_on_postgres():
 
             # The app can list the seeded data: every row serializes like GET /matches does it.
             with Session(engine) as db:
-                rows = db.execute(matches_page_query(user_id=1, hide_done=False, limit=100, offset=0)).all()
+                rows = db.execute(
+                    matches_page_query(user_id=1, hide_done=False, limit=100, offset=0)
+                ).all()
                 assert len(rows) == 100
                 for match, _ in rows:
                     MatchSchema.model_validate(match)

@@ -1,5 +1,6 @@
 """Match routes: the paginated list and the per-user completion toggle."""
-from typing import List
+
+import logging
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
@@ -10,10 +11,12 @@ from app.schemas import MatchSchema, UserMatchResponse
 from app.services.matches import matches_page_query
 from app.services.user_matches import set_match_done
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["matches"])
 
 
-@router.get("/matches", response_model=List[MatchSchema])
+@router.get("/matches", response_model=list[MatchSchema])
 def read_matches(
     db: DbSession,
     current_user: CurrentUser,
@@ -33,8 +36,8 @@ def read_matches(
 
         return results
     except Exception as e:
-        print(f"Error reading matches from DB: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        logger.exception("Reading matches from the database failed")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.post("/matches/{match_id}/status", response_model=UserMatchResponse)

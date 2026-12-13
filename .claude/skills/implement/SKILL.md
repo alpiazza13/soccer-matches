@@ -63,7 +63,7 @@ Then **STOP** and wait for approval. If the owner answers questions without expl
 
 ## Phase 2b — Prerequisites, together with the owner — **STOP**
 Once the decisions are settled, and before any branch or code, go through the prerequisites one at a time. Re-derive the list first: the decisions may have changed it.
-1. **Do the safe local ones yourself and say so**: things that are local, non-destructive and easy to undo (e.g. `pip install -r backend/requirements.txt` into the shared `venv/`). Never run `npm install` in the main folder: it can rewrite `frontend/package-lock.json` there, and the main folder must stay clean. Frontend packages are installed per worktree in Phase 3. Nothing destructive without asking.
+1. **Do the safe local ones yourself and say so**: things that are local, non-destructive and easy to undo (e.g. `pip install -r backend/requirements-dev.txt` into the shared `venv/`). Never run `npm install` in the main folder: it can rewrite `frontend/package-lock.json` there, and the main folder must stay clean. Frontend packages are installed per worktree in Phase 3. Nothing destructive without asking.
 2. **Guide the owner through the rest**, one step per message when a step depends on the one before: why it's needed, the exact edit or command, and what they should see afterwards. Edits to `.env` files and anything needing their login are the owner's to do. Suggest commands with the `!` prefix where the tool supports it.
 3. **Verify each prerequisite yourself** once the owner says it's done, with value-free checks (key names, yes/no results, counts), and show the results as a table.
 

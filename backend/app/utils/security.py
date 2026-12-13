@@ -1,9 +1,8 @@
 # app/utils/security.py
 """Password hashing (pwdlib: Argon2, still verifying old bcrypt hashes) and JWTs (PyJWT)."""
 
-from datetime import datetime, timedelta, timezone
-
 import logging
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -82,7 +81,7 @@ def create_access_token(user_id: int, expires_delta: timedelta | None = None) ->
     """Generates a JWT signed with our SECRET_KEY, whose subject is the user's id."""
     if expires_delta is None:
         expires_delta = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    expire = datetime.now(timezone.utc) + expires_delta
+    expire = datetime.now(UTC) + expires_delta
     # `sub` must be a string (RFC 7519; PyJWT checks it when decoding).
     to_encode = {"exp": expire, "sub": str(user_id)}
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -105,7 +104,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         # Tokens from before #11 carry the email here: not a number, so 401.
         user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, ValueError):
-        raise credentials_exception
+        raise credentials_exception from None
 
     user = db.get(User, user_id)
     if user is None:

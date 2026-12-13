@@ -4,5 +4,6 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /repo/backend
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# The dev list: uvicorn (the server) and alembic (the migrate service) aren't in the runtime one.
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt

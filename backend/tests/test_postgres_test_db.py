@@ -2,6 +2,7 @@
 The guard and database naming used when TEST_DATABASE_URL points the suite at Postgres
 (`tests/postgres_test_db.py`). Only the last test needs Postgres.
 """
+
 from pathlib import Path
 
 import pytest
@@ -40,7 +41,9 @@ def test_non_local_hosts_are_refused_without_printing_the_url(url):
     assert "supabase" not in str(exc.value)
 
 
-@pytest.mark.parametrize("url", ["sqlite://", "sqlite:///./test_db.sqlite", "mysql://root@localhost/test"])
+@pytest.mark.parametrize(
+    "url", ["sqlite://", "sqlite:///./test_db.sqlite", "mysql://root@localhost/test"]
+)
 def test_other_databases_are_refused(url):
     with pytest.raises(RuntimeError, match="postgresql://"):
         check_local_url(url)

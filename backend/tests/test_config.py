@@ -2,20 +2,22 @@
 Tests for app.config: how settings are loaded, CORS from settings, and that the
 scheduled job and Alembic keep working (or refusing) with only what they're given.
 """
+
 import sys
 from pathlib import Path
 
 import pytest
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 
 import app.config as config
 from app.config import DEFAULT_CORS_ORIGINS, Settings, get_settings
 from app.database import Base
 from app.main import app
-from tests.isolated_process import BACKEND_DIR, REPO_ROOT, run_isolated as _run
+from tests.isolated_process import BACKEND_DIR, REPO_ROOT
+from tests.isolated_process import run_isolated as _run
 
 SETTING_VARS = [
     "DATABASE_URL",
@@ -35,7 +37,7 @@ def clean_env(monkeypatch, tmp_path):
     """No setting comes from the real environment or the real backend/.env (it
     points at a file that doesn't exist), and the settings cache is cleared before
     and after, so other tests see the normal settings again."""
-    for name in SETTING_VARS + ["PYTHON_DOTENV_DISABLED"]:
+    for name in [*SETTING_VARS, "PYTHON_DOTENV_DISABLED"]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(config, "ENV_FILE", tmp_path / "missing.env")
     get_settings.cache_clear()
@@ -57,6 +59,7 @@ def env_file(tmp_path, clean_env):
 
 
 # --- .env loading -----------------------------------------------------------
+
 
 def test_env_file_is_backend_dotenv_whatever_the_cwd():
     assert config.ENV_FILE == BACKEND_DIR / ".env"
@@ -102,6 +105,7 @@ def test_get_settings_is_cached(clean_env):
 
 # --- values -------------------------------------------------------------------
 
+
 def test_defaults(clean_env):
     settings = Settings()
     assert settings.database_url == "sqlite:///./soccer_tracker.db"
@@ -137,7 +141,10 @@ def test_login_limits_out_of_range_are_refused(clean_env, fields):
         Settings(**fields)
 
 
-@pytest.mark.parametrize("env, expected", [("production", True), ("Production", True), ("local", False), ("development", False)])
+@pytest.mark.parametrize(
+    "env, expected",
+    [("production", True), ("Production", True), ("local", False), ("development", False)],
+)
 def test_use_lambda_for_sync(clean_env, env, expected):
     clean_env.setenv("ENV", env)
     assert Settings().use_lambda_for_sync is expected
@@ -162,6 +169,7 @@ def test_is_set_tells_configured_from_default(env_file, clean_env):
 
 
 # --- CORS ---------------------------------------------------------------------
+
 
 def _preflight(client: TestClient, origin: str):
     return client.options(
@@ -204,13 +212,16 @@ def test_no_catch_all_options_route():
 
 # --- processes that start with only some variables ------------------------------
 
+
 def test_weekly_query_runs_with_only_database_url(tmp_path):
     """Mirrors .github/workflows/weekly-query.yml: run from the repo root with only
     DATABASE_URL set; no SECRET_KEY, no football token, no .env."""
     db_url = f"sqlite:///{tmp_path / 'weekly.db'}"
     Base.metadata.create_all(create_engine(db_url))
 
-    result = _run([sys.executable, "backend/app/scripts/weekly_query.py"], {"DATABASE_URL": db_url}, REPO_ROOT)
+    result = _run(
+        [sys.executable, "backend/app/scripts/weekly_query.py"], {"DATABASE_URL": db_url}, REPO_ROOT
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Total Matches Stored : 0" in result.stdout
@@ -218,7 +229,11 @@ def test_weekly_query_runs_with_only_database_url(tmp_path):
 
 
 def test_weekly_query_imports_with_only_database_url():
-    result = _run([sys.executable, "-c", "import app.scripts.weekly_query"], {"DATABASE_URL": "sqlite://"}, BACKEND_DIR)
+    result = _run(
+        [sys.executable, "-c", "import app.scripts.weekly_query"],
+        {"DATABASE_URL": "sqlite://"},
+        BACKEND_DIR,
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -246,7 +261,11 @@ def test_empty_database_url_fails_clearly(args, cwd):
 
 
 def test_security_still_fails_fast_without_secret_key():
-    result = _run([sys.executable, "-c", "import app.utils.security"], {"DATABASE_URL": "sqlite://"}, BACKEND_DIR)
+    result = _run(
+        [sys.executable, "-c", "import app.utils.security"],
+        {"DATABASE_URL": "sqlite://"},
+        BACKEND_DIR,
+    )
     assert result.returncode != 0
     assert "SECRET_KEY is not set" in result.stderr
 
