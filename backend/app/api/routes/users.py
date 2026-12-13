@@ -1,8 +1,7 @@
 """Account routes: sign-up, login, profile, deletion and settings."""
 
-from typing import Annotated
-
 from datetime import timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
@@ -42,7 +41,7 @@ def create_user(user: UserCreate, db: DbSession):
         db.refresh(new_user)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Email already registered")
+        raise HTTPException(status_code=400, detail="Email already registered") from None
 
     return new_user
 
@@ -100,7 +99,7 @@ def login_for_access_token(
             status_code=429,
             detail=login_attempts.blocked_message(blocked.retry_after),
             headers={"Retry-After": str(blocked.retry_after)},
-        )
+        ) from None
 
     # Find user by email (OAuth2 uses 'username' field for the login ID)
     user = db.scalar(select(UserModel).where(UserModel.email == form_data.username))

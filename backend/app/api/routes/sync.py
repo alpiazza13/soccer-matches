@@ -55,7 +55,7 @@ def trigger_sync(
         print(f"Manual sync failed: {e}")
         raise HTTPException(
             status_code=500, detail="Failed to sync with Football API. Check server logs."
-        )
+        ) from e
 
 
 @router.get("/api/matches/sync/status", response_model=SyncStatusResponse)

@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.database import Base
 from app.schemas import MatchSchema
-from app.services.matches import matches_page_query
 from app.scripts import explain_matches
 from app.scripts.explain_matches import check_explain_url, explain, main, page_query_sql, seed
+from app.services.matches import matches_page_query
 from tests.conftest import test_engine
 
 

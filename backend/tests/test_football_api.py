@@ -2,13 +2,14 @@
 Unit tests for FootballAPIClient.
 """
 
-import pytest
-from unittest.mock import Mock, MagicMock, patch
 from datetime import datetime
+from unittest.mock import MagicMock
+
+import pytest
 import requests
 
-from app.services.football_api import FootballAPIClient
 from app.config import Settings
+from app.services.football_api import FootballAPIClient
 
 
 class TestFootballAPIClient:

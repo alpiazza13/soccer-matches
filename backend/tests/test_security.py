@@ -1,7 +1,7 @@
 """Unit tests for app/utils/security.py: pwdlib hashing and PyJWT tokens."""
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -132,8 +132,8 @@ def test_default_expiry_is_24_hours():
     token = create_access_token(user_id=1)
 
     payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    expiration = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-    minutes = (expiration - datetime.now(timezone.utc)).total_seconds() / 60
+    expiration = datetime.fromtimestamp(payload["exp"], tz=UTC)
+    minutes = (expiration - datetime.now(UTC)).total_seconds() / 60
     assert 24 * 60 - 1 < minutes <= 24 * 60
 
 
@@ -141,8 +141,8 @@ def test_create_access_token_custom_expiry():
     token = create_access_token(user_id=1, expires_delta=timedelta(minutes=10))
 
     payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    expiration = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-    minutes = (expiration - datetime.now(timezone.utc)).total_seconds() / 60
+    expiration = datetime.fromtimestamp(payload["exp"], tz=UTC)
+    minutes = (expiration - datetime.now(UTC)).total_seconds() / 60
     assert 9 < minutes <= 10
 
 

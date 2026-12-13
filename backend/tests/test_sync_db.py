@@ -1,14 +1,16 @@
+from datetime import datetime, timedelta
+from unittest.mock import MagicMock
+
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects import postgresql
-from unittest.mock import MagicMock
-from datetime import datetime, timedelta
-from app.scripts.sync_db import get_sync_start_date, upsert_competition, upsert_team, upsert_match
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.models import Competition, Match, SyncMetadata, Team
 from app.schemas import CompetitionSchema, MatchSchema, ScoreSchema, ScoreValues, TeamSchema
-from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS
 from app.scripts import sync_db
+from app.scripts.sync_db import get_sync_start_date, upsert_competition, upsert_match, upsert_team
 
 
 def test_get_sync_start_date_empty_db(db_session):

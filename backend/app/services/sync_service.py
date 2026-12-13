@@ -1,6 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.models import SyncMetadata
 
 
@@ -17,9 +19,9 @@ def get_sync_freshness(db: Session, sync_key: str, threshold_seconds: int = 300)
 
     last_run = sync_meta.last_run_at
     if last_run.tzinfo is None:  # If the DB returns a naive datetime, assume it was UTC
-        last_run = last_run.replace(tzinfo=timezone.utc)
+        last_run = last_run.replace(tzinfo=UTC)
 
-    time_diff = datetime.now(timezone.utc) - last_run
+    time_diff = datetime.now(UTC) - last_run
     return time_diff.total_seconds() < threshold_seconds
 
 
@@ -30,7 +32,7 @@ def update_sync_metadata(db: Session, sync_key: str, status: str, error: str | N
         sync_meta = SyncMetadata(sync_key=sync_key)
         db.add(sync_meta)
 
-    sync_meta.last_run_at = datetime.now(timezone.utc)
+    sync_meta.last_run_at = datetime.now(UTC)
     sync_meta.status = status
     sync_meta.last_error = error
     db.commit()

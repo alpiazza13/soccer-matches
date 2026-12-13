@@ -1,16 +1,17 @@
-import requests
 from datetime import datetime, timedelta
-from typing import List, Dict, Tuple
 from http.client import responses
+from typing import ClassVar
 
+import requests
+
+from app.config import get_settings
+from app.schemas import CompetitionSchema, MatchSchema, TeamSchema
 from app.utils.time_provider import (
-    TimeProvider,
-    SystemTimeProvider,
     DatetimeProvider,
     SystemDatetimeProvider,
+    SystemTimeProvider,
+    TimeProvider,
 )
-from app.schemas import MatchSchema, TeamSchema, CompetitionSchema
-from app.config import get_settings
 
 
 class FootballAPIClient:
@@ -22,7 +23,7 @@ class FootballAPIClient:
     BASE_URL = "https://api.football-data.org/v4"
 
     # Competition IDs mapping
-    COMPETITION_IDS = {
+    COMPETITION_IDS: ClassVar[dict[str, int]] = {
         "serie a": 2019,
         "premier league": 2021,
         "champions league": 2001,
@@ -79,7 +80,7 @@ class FootballAPIClient:
 
         self.last_request_time = self._time_provider.time()
 
-    def _make_request(self, url: str, params: Dict[str, str]) -> requests.Response:
+    def _make_request(self, url: str, params: dict[str, str]) -> requests.Response:
         """
         Make HTTP request using the configured session or requests module.
 
@@ -97,7 +98,7 @@ class FootballAPIClient:
 
     def get_matches(
         self, competition: str, date_from: str | None = None, date_to: str | None = None
-    ) -> Tuple[List[MatchSchema], List[Dict]]:
+    ) -> tuple[list[MatchSchema], list[dict]]:
         """
         Fetch matches for a given competition within a date range.
 
@@ -161,7 +162,7 @@ class FootballAPIClient:
 
         return processed_matches, raw_matches
 
-    def _extract_match_info(self, raw_data: Dict) -> MatchSchema:
+    def _extract_match_info(self, raw_data: dict) -> MatchSchema:
         """
         Extract relevant information from a match API response.
 
@@ -205,7 +206,7 @@ class FootballAPIClient:
 
     def fetch_all_matches(
         self, date_from: str | None = None, date_to: str | None = None
-    ) -> Tuple[List[MatchSchema], List[Dict]]:
+    ) -> tuple[list[MatchSchema], list[dict]]:
         """
         Fetch matches from all supported competitions.
 
@@ -219,7 +220,7 @@ class FootballAPIClient:
         all_processed_matches = []
         all_raw_matches = []
 
-        for competition in self.COMPETITION_IDS.keys():
+        for competition in self.COMPETITION_IDS:
             try:
                 processed, raw = self.get_matches(competition, date_from, date_to)
                 all_processed_matches.extend(processed)

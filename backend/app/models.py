@@ -5,7 +5,7 @@ is nullable) and must match the migrations: `alembic check` in tests/test_migrat
 fails on any difference.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
@@ -16,7 +16,7 @@ from app.database import Base
 
 def utc_now() -> datetime:
     """Current UTC time. Column defaults pass this function itself, so it runs on every write."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Team(Base):

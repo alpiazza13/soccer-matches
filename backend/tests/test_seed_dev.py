@@ -1,6 +1,6 @@
 """app.scripts.seed_dev: its local-only guard, the made-up data, re-runs, and the app listing it."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
@@ -11,7 +11,7 @@ from app.scripts import seed_dev
 from app.scripts.seed_dev import FIRST_MATCH_ID, check_seed_url, main, seed
 from tests.conftest import MockDatetimeProvider
 
-NOW = datetime(2026, 3, 10, 9, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 3, 10, 9, 30, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def test_seed_next_day_moves_the_dates(db_session, clock):
     db_session.flush()
     first = db_session.scalar(select(Match.utc_date).where(Match.external_id == FIRST_MATCH_ID))
 
-    clock.set_datetime(datetime(2026, 3, 11, 8, tzinfo=timezone.utc))
+    clock.set_datetime(datetime(2026, 3, 11, 8, tzinfo=UTC))
     seed(db_session, clock)
     db_session.flush()
     db_session.expire_all()

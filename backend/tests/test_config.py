@@ -7,16 +7,17 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 
 import app.config as config
 from app.config import DEFAULT_CORS_ORIGINS, Settings, get_settings
 from app.database import Base
 from app.main import app
-from tests.isolated_process import BACKEND_DIR, REPO_ROOT, run_isolated as _run
+from tests.isolated_process import BACKEND_DIR, REPO_ROOT
+from tests.isolated_process import run_isolated as _run
 
 SETTING_VARS = [
     "DATABASE_URL",
@@ -36,7 +37,7 @@ def clean_env(monkeypatch, tmp_path):
     """No setting comes from the real environment or the real backend/.env (it
     points at a file that doesn't exist), and the settings cache is cleared before
     and after, so other tests see the normal settings again."""
-    for name in SETTING_VARS + ["PYTHON_DOTENV_DISABLED"]:
+    for name in [*SETTING_VARS, "PYTHON_DOTENV_DISABLED"]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(config, "ENV_FILE", tmp_path / "missing.env")
     get_settings.cache_clear()

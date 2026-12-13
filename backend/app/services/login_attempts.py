@@ -23,7 +23,7 @@ failures by signing in.
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -51,7 +51,7 @@ class LoginLimits:
 
 def _as_utc(value: datetime) -> datetime:
     """SQLite gives back naive datetimes (stored as UTC); Postgres gives aware ones."""
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def retry_after_seconds(

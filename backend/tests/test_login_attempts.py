@@ -4,7 +4,7 @@ The clock is a fixed `MockDatetimeProvider` served through `get_utc_clock`, so t
 window can be crossed without waiting. Defaults: 5 failures within 15 minutes.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -17,7 +17,7 @@ from app.utils.security import hash_password
 from app.utils.time_provider import get_utc_clock
 from tests.conftest import MockDatetimeProvider
 
-START = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+START = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
 UNKNOWN = "nobody-here@example.com"
 LIMITS = LoginLimits(max_failures=5, window=timedelta(minutes=15))
 

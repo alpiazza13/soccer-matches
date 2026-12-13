@@ -2,14 +2,16 @@
 Integration tests for FastAPI endpoints.
 """
 
+from datetime import UTC, datetime
+from typing import ClassVar
+from unittest.mock import ANY, MagicMock, Mock
+
 import pytest
-from datetime import datetime, timezone
 from fastapi.testclient import TestClient
-from unittest.mock import ANY, Mock, MagicMock
 
 from app.main import app
 from app.services.football_api import FootballAPIClient
-from tests.conftest import MockTimeProvider, MockDatetimeProvider
+from tests.conftest import MockDatetimeProvider, MockTimeProvider
 
 
 @pytest.fixture
@@ -319,7 +321,7 @@ class TestSyncEndpoint:
         self, client_with_db, monkeypatch, user_payload, auth_headers
     ):
         """Verify status endpoint returns correct metadata."""
-        fixed_now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        fixed_now = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
         # Mock the service helpers so we don't depend on DB state
         monkeypatch.setattr("app.api.routes.sync.get_last_sync_time", lambda db, key: fixed_now)
@@ -358,7 +360,7 @@ class TestSyncEndpoint:
 class TestOpenAPI:
     """The routers are wired into the app once each, under their tag."""
 
-    EXPECTED = {
+    EXPECTED: ClassVar[dict[tuple[str, str], str]] = {
         ("POST", "/users"): "users",
         ("POST", "/token"): "users",
         ("GET", "/users/me"): "users",

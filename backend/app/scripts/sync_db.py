@@ -1,18 +1,19 @@
 import os
 import sys
 from datetime import timedelta
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-from sqlalchemy.dialects.postgresql import insert
-from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
 
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.config import DEFAULT_SYNC_START_DATE, LOOKBACK_DAYS, get_settings
 
 # Add backend to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.database import SessionLocal
-from app.models import Team, Match, Competition
-from app.schemas import TeamSchema, MatchSchema, CompetitionSchema
+from app.models import Competition, Match, Team
+from app.schemas import CompetitionSchema, MatchSchema, TeamSchema
 from app.services.football_api import FootballAPIClient
 
 

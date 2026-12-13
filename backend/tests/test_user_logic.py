@@ -1,10 +1,4 @@
-import pytest
-from fastapi.testclient import TestClient
-
-from app.main import app
-from app.database import get_db
-from app.schemas import UserResponse, UserMatchResponse, UserCreate
-from tests.conftest import auth_headers
+from app.schemas import UserMatchResponse, UserResponse
 
 
 def test_create_user_success(client_with_db, user_payload):
@@ -218,6 +212,7 @@ def test_unverified_user_access(client_with_db, user_payload, auth_headers):
     # By default, is_verified is False
     client_with_db.post("/users", json=user_payload(email=email))
     res = client_with_db.get("/matches", headers=auth_headers(email))
+    assert res.status_code == 200  # not enforced yet
 
     # If you decide to enforce verification:
     # assert res.status_code == 403

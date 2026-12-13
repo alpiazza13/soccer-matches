@@ -1,7 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
-from app.models import Match, Team, Competition
-from pydantic import EmailStr
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.models import Competition, Match, Team
 
 # Config for schemas sent in responses. The serializer always writes a field that has a default
 # (`is_done`, `short_name`, …), so the OpenAPI schema marks it required. The frontend types are

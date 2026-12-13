@@ -1,11 +1,10 @@
 from contextlib import asynccontextmanager
 
-from mangum import Mangum
-
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from mangum import Mangum
 
 from app.api.routes import matches, sync, users
 from app.config import get_settings

@@ -2,33 +2,30 @@
 Pytest configuration and shared fixtures.
 """
 
-import os
-import pytest
-from unittest.mock import Mock, MagicMock
-from datetime import datetime
 import itertools
+import os
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
+import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
-from sqlalchemy.orm import sessionmaker, Session
-from app.database import Base
+from sqlalchemy.orm import Session
 
-from app.models import Team, Match, Competition
-
-from app.utils.time_provider import TimeProvider, DatetimeProvider
-from app.utils.security import create_access_token, hash_password
+from app.config import Settings, get_settings
+from app.database import Base, get_db
+from app.main import app
+from app.models import Competition, Match, Team
 from app.schemas import (
     CompetitionSchema,
-    TeamSchema,
     MatchSchema,
     ScoreSchema,
     ScoreValues,
-    UserCreate,
+    TeamSchema,
 )
-from fastapi.testclient import TestClient
-from app.main import app
-from app.database import get_db
-from app.config import Settings, get_settings
+from app.utils.security import create_access_token, hash_password
+from app.utils.time_provider import DatetimeProvider, TimeProvider
 from tests.postgres_test_db import prepare_postgres_test_database
 
 
