@@ -73,7 +73,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login For Access Token */
+        /**
+         * Login For Access Token
+         * @description Sign in with the OAuth2 form (`username` is the email). After
+         *     `login_max_failures` failures for one email within `login_window_minutes`,
+         *     answers 429 with `Retry-After` until the oldest of them ages out (ADR-0008).
+         */
         post: operations["login_for_access_token_token_post"];
         delete?: never;
         options?: never;
@@ -246,6 +251,15 @@ export interface components {
             name: string;
             /** Code */
             code: string;
+        };
+        /**
+         * ErrorDetail
+         * @description FastAPI's body for an `HTTPException`, e.g. `{"detail": "Incorrect email or password"}`.
+         *     Only used to document error responses in OpenAPI.
+         */
+        ErrorDetail: {
+            /** Detail */
+            detail: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -503,6 +517,15 @@ export interface operations {
                     "application/json": components["schemas"]["Token"];
                 };
             };
+            /** @description Incorrect email or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -510,6 +533,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many failed sign-in attempts for this email; see the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };
