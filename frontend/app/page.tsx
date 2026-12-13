@@ -78,6 +78,8 @@ export default function Home() {
   }, [fetchMatches, fetchSyncStatus]);
 
 
+  // Also re-runs when "Hide Completed" changes: fetchMatches depends on hideDone, so this one
+  // effect reloads the list for both (a second effect on [hideDone] used to fetch it twice).
   useEffect(() => {
     if (token) {
       setMatches([]); // Clear matches when user changes
@@ -89,11 +91,6 @@ export default function Home() {
       return () => clearInterval(interval); // Cleanup on unmount
     }
   }, [token, fetchMatches, fetchSyncStatus]);
-
-  useEffect(() => {
-    setOffset(0);
-    fetchMatches(0);
-  }, [hideDone]);
 
   useEffect(() => {
     if (!token) {

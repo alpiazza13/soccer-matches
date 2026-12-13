@@ -1,6 +1,6 @@
 # Checks every pull request and every push to main (ADR-0003). No secrets: tests use throwaway
 # databases (a SQLite file, then the Postgres service below) and mock the football API; the frontend
-# build uses a placeholder API URL.
+# tests mock the backend (MSW) and the build uses a placeholder API URL.
 # deploy-backend.yml also calls it (workflow_call) with backend_only, so the deploy runs the same
 # backend tests without a copy of this job (ADR-0006). Called that way, the checks are named
 # `test / backend`; pull requests and pushes keep `backend` and `frontend`, which the ruleset requires.
@@ -125,11 +125,13 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      # Non-blocking until the 2 lint errors already on main are fixed (issue #16): the step shows as
-      # failed with its output in the log, but the job stays green. #16 removes continue-on-error.
-      - name: Lint (non-blocking until #16)
-        continue-on-error: true
+      # Blocking (issue #16): an ESLint error fails the job. Warnings show in the log but don't fail it.
+      - name: Lint
         run: npm run lint
+
+      # Component tests (Vitest in jsdom). MSW fakes the backend, so they need no server or secrets.
+      - name: Tests
+        run: npm test
 
       - name: Build
         env:

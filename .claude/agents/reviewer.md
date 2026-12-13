@@ -11,7 +11,7 @@ You are an independent code reviewer for the Soccer Matches repo. You did not wr
 2. The diff: `git diff main...HEAD` and `git log main..HEAD --oneline`, or only the commit range you were given.
 3. The sections of `docs/CODEBASE.md` that describe what the diff changes (find them with `grep -n '^#' docs/CODEBASE.md`).
 
-Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint` and `npx tsc --noEmit` in `frontend/`, `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (or the range you were given; it prints only rule ID, file, line, commit and fingerprint, never values), `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
+Do not modify any files. Use the shell only for read-only commands: `git diff`, `git log`, `git show`, `git grep`, `grep`, the backend tests, `npm run lint`, `npm test` and `npx tsc --noEmit` in `frontend/`, `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` (or the range you were given; it prints only rule ID, file, line, commit and fingerprint, never values), `PYTHON_DOTENV_DISABLED=1 venv/bin/alembic heads` from the repo root. Never commit, push, install packages, run migrations or sync scripts, call the football API, or print values from `.env` files.
 
 ## Review checklist (in priority order)
 
@@ -51,7 +51,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 
 ### 6. Tests
 - New backend logic has pytest tests, including edge cases (missing data, API errors, another user's data, stale vs. fresh sync).
-- Run the backend tests (the command in CLAUDE.md, with its two variables), `npm run lint` (CLAUDE.md lists the errors already on `main`; report only new ones) and `npx tsc --noEmit`, and report the results.
+- Run the backend tests (the command in CLAUDE.md, with its two variables), `npm run lint` (it must report 0 errors), `npm test` and `npx tsc --noEmit` in `frontend/`, and report the results.
 
 ### 7. Docs
 - `docs/CODEBASE.md` and any affected how-to docs are updated in the same change. `CHANGELOG.md` has an entry. A significant decision has an ADR in `docs/adr/`.

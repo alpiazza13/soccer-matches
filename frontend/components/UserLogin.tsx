@@ -84,7 +84,7 @@ const handleCreate = async (e?: React.FormEvent) => {
       } else {
         setError(formatError(error) || "Could not create user.");
       }
-    } catch (err) {
+    } catch {
       setError("Server connection failed.");
     } finally {
       setIsCreatingAccount(false);

@@ -12,7 +12,7 @@ Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr
 ## CI and merging
 `.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
 - `backend`: the backend tests (Python 3.13, the Lambda's version), on SQLite and then on a Postgres 16 service, as two steps of one job (a matrix would rename the required check).
-- `frontend`: `npm ci`, a check that `frontend/types/api.ts` is up to date (`npm run gen:api` changes nothing), `tsc`, lint and `npm run build` (Node from `frontend/.nvmrc`). Lint doesn't block yet: the 2 errors already on `main` would fail every run. #16 fixes them and makes it blocking.
+- `frontend`: `npm ci`, a check that `frontend/types/api.ts` is up to date (`npm run gen:api` changes nothing), `tsc`, lint (an error fails the job; warnings don't), the component tests (`npm test`) and `npm run build` (Node from `frontend/.nvmrc`).
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
 

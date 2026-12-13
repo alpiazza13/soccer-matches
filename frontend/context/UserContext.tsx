@@ -1,12 +1,16 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { api, authHeader } from '../lib/api';
 
 interface UserContextType {
   token: string | null;
   setToken: (token: string) => void;
   logout: () => void;
+  // Signs out only if `token` is still the current one: for a 401 on a request that started
+  // before the token changed (a sign-out and sign-in, or another tab), which says nothing
+  // about the new token.
+  signOutIfCurrent: (token: string) => void;
   hideScores: boolean;
   setHideScores: (value: boolean) => Promise<void>;
   isLoadingSettings: boolean;
@@ -14,30 +18,71 @@ interface UserContextType {
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
-export function UserProvider({ children }: { children: React.ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(null);
-  const [hideScores, setHideScoresState] = useState(false);
-  const [isLoadingSettings, setIsLoadingSettings] = useState(true);
+// The JWT lives in localStorage, which React reads as an external store (useSyncExternalStore).
+// The server render has no localStorage, so it sees no token (signed out); React hydrates with that,
+// then re-renders with the saved token. Reading it in useState's initializer instead would make the
+// browser's first render disagree with the server's (a hydration mismatch).
+const TOKEN_KEY = 'soccer_access_token';
+const tokenListeners = new Set<() => void>();
 
-  useEffect(() => {
-    const savedToken = localStorage.getItem('soccer_access_token');
-    if (savedToken) {
-      setTokenState(savedToken);
-      api.GET('/users/me', { headers: authHeader(savedToken) })
-      .then(({ data, response }) => {
-        if (!response.ok) return logout();
-        if (data) setHideScoresState(data.hide_scores);
-      })
-      .catch(() => logout())
-      .finally(() => setIsLoadingSettings(false));
-    } else {
-      setIsLoadingSettings(false);
-    }
+function subscribeToToken(listener: () => void) {
+  tokenListeners.add(listener);
+  // Another tab signing in or out changes localStorage too; the browser reports it with `storage`.
+  window.addEventListener('storage', listener);
+  return () => {
+    tokenListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+
+const readToken = () => localStorage.getItem(TOKEN_KEY);
+const readTokenOnServer = () => null;
+
+function writeToken(token: string | null) {
+  if (token === null) localStorage.removeItem(TOKEN_KEY);
+  else localStorage.setItem(TOKEN_KEY, token);
+  tokenListeners.forEach((listener) => listener()); // `storage` only fires in the other tabs
+}
+
+export function UserProvider({ children }: { children: React.ReactNode }) {
+  const token = useSyncExternalStore(subscribeToToken, readToken, readTokenOnServer);
+  // The profile settings and the token they were loaded for. Settings loaded for another token
+  // (or none yet) don't count: while the current token's profile loads, isLoadingSettings is true.
+  const [settings, setSettings] = useState<{ token: string; hideScores: boolean } | null>(null);
+  const settingsLoaded = token !== null && settings?.token === token;
+  const hideScores = settingsLoaded ? settings.hideScores : false;
+  const isLoadingSettings = token !== null && !settingsLoaded;
+
+  const logout = useCallback(() => writeToken(null), []);
+  const signOutIfCurrent = useCallback((expired: string) => {
+    if (readToken() === expired) writeToken(null);
   }, []);
+
+  // Validate each token, the saved one or a new sign-in, through GET /users/me and load its
+  // settings. An invalid token or a failed request signs out.
+  useEffect(() => {
+    if (!token) return;
+    let current = true; // a later token (or unmount) makes this response stale
+    api.GET('/users/me', { headers: authHeader(token) })
+      .then(({ data, response }) => {
+        if (!current) return;
+        if (!response.ok || !data) return logout();
+        setSettings({ token, hideScores: data.hide_scores });
+      })
+      .catch(() => {
+        if (current) logout();
+      });
+    return () => {
+      current = false;
+    };
+  }, [token, logout]);
 
   const setHideScores = async (value: boolean) => {
     if (!token) return;
-    setHideScoresState(value); // Optimistic update
+    setSettings({ token, hideScores: value }); // Optimistic update
+    // Undo only while the settings still belong to this token: by the time the request fails,
+    // another user's settings may have loaded.
+    const revert = () => setSettings((s) => (s?.token === token ? { token, hideScores: !value } : s));
 
     try {
       const { response } = await api.PUT('/users/settings', {
@@ -46,28 +91,20 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       });
       // An HTTP error resolves the request, so it must be checked here, not only in catch.
       if (!response.ok) {
-        setHideScoresState(!value);
+        revert();
         console.error(`Failed to save settings: HTTP ${response.status}`);
-        if (response.status === 401) logout(); // Expired or invalid token: back to the login screen
+        if (response.status === 401) signOutIfCurrent(token); // Expired or invalid token: back to the login screen
       }
     } catch (error) {
-      setHideScoresState(!value); // Network error
+      revert(); // Network error
       console.error("Failed to save settings", error);
     }
   };
 
-  const setToken = (newToken: string) => {
-    setTokenState(newToken);
-    localStorage.setItem('soccer_access_token', newToken); // Use consistent key
-  };
-
-  const logout = () => {
-    setTokenState(null);
-    localStorage.removeItem('soccer_access_token');
-  };
+  const setToken = useCallback((newToken: string) => writeToken(newToken), []);
 
   return (
-    <UserContext.Provider value={{ token, setToken, logout, hideScores, setHideScores, isLoadingSettings }}>
+    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, setHideScores, isLoadingSettings }}>
       {children}
     </UserContext.Provider>
   );
@@ -78,5 +115,3 @@ export function useUser() {
   if (context === undefined) throw new Error('useUser must be used within a UserProvider');
   return context;
 }
-
-
