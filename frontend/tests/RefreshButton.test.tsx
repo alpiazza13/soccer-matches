@@ -9,16 +9,18 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 
 function renderButton(props: { isFresh: boolean; lastStatus: string | null; lastSynced?: string | null }) {
   const onSyncComplete = vi.fn();
+  const onUnauthorized = vi.fn();
   render(
     <RefreshButton
       onSyncComplete={onSyncComplete}
+      onUnauthorized={onUnauthorized}
       isFresh={props.isFresh}
       lastSynced={props.lastSynced === undefined ? minutesAgo(1) : props.lastSynced}
       lastStatus={props.lastStatus}
       token={TOKEN}
     />,
   );
-  return onSyncComplete;
+  return { onSyncComplete, onUnauthorized };
 }
 
 const alertSpy = () => vi.spyOn(window, 'alert').mockImplementation(() => {});
@@ -76,7 +78,7 @@ describe('RefreshButton: pressing it', () => {
       }),
     );
     const alert = alertSpy();
-    const onSyncComplete = renderButton({ isFresh: false, lastStatus: 'SUCCESS', lastSynced: minutesAgo(10) });
+    const { onSyncComplete } = renderButton({ isFresh: false, lastStatus: 'SUCCESS', lastSynced: minutesAgo(10) });
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
@@ -92,7 +94,7 @@ describe('RefreshButton: pressing it', () => {
       ),
     );
     const alert = alertSpy();
-    const onSyncComplete = renderButton({ isFresh: false, lastStatus: null, lastSynced: null });
+    const { onSyncComplete } = renderButton({ isFresh: false, lastStatus: null, lastSynced: null });
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
@@ -107,11 +109,31 @@ describe('RefreshButton: pressing it', () => {
       ),
     );
     const alert = alertSpy();
-    const onSyncComplete = renderButton({ isFresh: false, lastStatus: null, lastSynced: null });
+    const { onSyncComplete } = renderButton({ isFresh: false, lastStatus: null, lastSynced: null });
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Sync failed'));
     expect(onSyncComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs out instead of showing an error when the sync request returns 401', async () => {
+    server.use(
+      http.post(`${API}/api/matches/sync`, () =>
+        HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }),
+      ),
+    );
+    const alert = alertSpy();
+    const { onSyncComplete, onUnauthorized } = renderButton({
+      isFresh: false,
+      lastStatus: null,
+      lastSynced: null,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+
+    await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1));
+    expect(onSyncComplete).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
   });
 });
