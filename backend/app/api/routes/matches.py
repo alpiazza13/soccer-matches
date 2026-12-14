@@ -1,6 +1,7 @@
 """Match routes: the paginated list and the per-user completion toggle."""
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
@@ -22,11 +23,33 @@ def read_matches(
     current_user: CurrentUser,
     hide_done: bool = False,
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+    before_utc_date: datetime | None = Query(
+        None,
+        description="With before_match_id: the utc_date of the last match of the previous page.",
+    ),
+    before_match_id: int | None = Query(
+        None,
+        description="With before_utc_date: the external_id of the last match of the previous page.",
+    ),
 ):
-    """Return matches, newest first, with the current user's `is_done` state."""
+    """Return matches, newest first, with the current user's `is_done` state.
+
+    For the next page, send the `utc_date` and `external_id` of the last match of the previous
+    one as `before_utc_date` and `before_match_id`: only older matches come back (#48).
+    """
+    if (before_utc_date is None) != (before_match_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid cursor: send before_utc_date and before_match_id together",
+        )
+    before = None
+    if before_utc_date is not None and before_match_id is not None:
+        if before_utc_date.tzinfo is not None:
+            # The column holds naive UTC; an aware value would be compared in the session's zone.
+            before_utc_date = before_utc_date.astimezone(UTC).replace(tzinfo=None)
+        before = (before_utc_date, before_match_id)
     try:
-        stmt = matches_page_query(current_user.id, hide_done, limit, offset)
+        stmt = matches_page_query(current_user.id, hide_done, limit, before)
 
         results = []
         for match_obj, is_done_flag in db.execute(stmt).all():

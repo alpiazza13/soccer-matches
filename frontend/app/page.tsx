@@ -11,22 +11,25 @@ import { api, authHeader, errorDetail } from '../lib/api';
 export default function Home() {
   const { token, logout, hideScores, setHideScores } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
-  const [offset, setOffset] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const LIMIT = 20;
 
-  const fetchMatches = useCallback(async (currentOffset: number) => {
+  // `after` is the last match already fetched (null for the first page): the backend returns
+  // only older ones. A cursor, not an offset, because ticking a match with "Hide Completed" on
+  // shortens the server's filtered list, and an offset would then skip a match (#48).
+  const fetchMatches = useCallback(async (after: Match | null) => {
     if (!token) return;
     setIsMatchesLoading(true);
-    if (currentOffset > 0) {
+    if (after) {
       setIsLoadingMore(true);
     }
+    const cursor = after ? { before_utc_date: after.utc_date, before_match_id: after.external_id } : {};
     try {
       const { data: newData, error, response } = await api.GET('/matches', {
-        params: { query: { limit: LIMIT, offset: currentOffset, hide_done: hideDone } },
+        params: { query: { limit: LIMIT, hide_done: hideDone, ...cursor } },
         headers: authHeader(token),
       });
 
@@ -37,7 +40,7 @@ export default function Home() {
       const normalizedData = Array.isArray(newData) ? newData : [];
 
       setMatches(prev => {
-        if (currentOffset === 0) return normalizedData;
+        if (!after) return normalizedData;
         const existingIds = new Set(prev.map(m => m.external_id));
         const uniqueNewData = normalizedData.filter((m: Match) => !existingIds.has(m.external_id));
         return [...prev, ...uniqueNewData];
@@ -51,6 +54,8 @@ export default function Home() {
     }
   }, [token, hideDone]);
 
+  // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
+  // for later requests): hide them here so they disappear at once.
   const visibleMatches = hideDone ? matches.filter(match => !match.is_done) : matches;
 
   const toggleMatchLocal = (matchId: number, isDone: boolean) => {
@@ -71,9 +76,8 @@ export default function Home() {
   }, []);
 
   const handleSyncComplete = useCallback(() => {
-    setOffset(0);
-    fetchMatches(0);
-    fetchSyncStatus(); 
+    fetchMatches(null);
+    fetchSyncStatus();
   }, [fetchMatches, fetchSyncStatus]);
 
 
@@ -82,8 +86,7 @@ export default function Home() {
   useEffect(() => {
     if (token) {
       setMatches([]); // Clear matches when user changes
-      setOffset(0);
-      fetchMatches(0);
+      fetchMatches(null);
       fetchSyncStatus();
 
       const interval = setInterval(() => {fetchSyncStatus();}, 30000); // Check every 30 seconds
@@ -94,7 +97,6 @@ export default function Home() {
   useEffect(() => {
     if (!token) {
       setMatches([]);
-      setOffset(0);
     }
   }, [token]);
 
@@ -110,10 +112,11 @@ export default function Home() {
       );
     }
 
+  // The cursor is the last match fetched. The last one shown would give the same page: a match
+  // ticked since is filtered out by the server either way. The last fetched is simply the end of
+  // what the server sent.
   const handleLoadMore = () => {
-    const nextOffset = offset + LIMIT;
-    setOffset(nextOffset);
-    fetchMatches(nextOffset);
+    fetchMatches(matches[matches.length - 1] ?? null);
   };
 
 
