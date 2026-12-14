@@ -1,5 +1,7 @@
 import logging
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -645,3 +647,101 @@ def test_failed_competitions_summary_is_capped():
     summary = sync_db.failed_competitions_summary(failed)
     assert len(summary) == sync_db.SKIPPED_SUMMARY_MAX_CHARS
     assert summary.endswith("…")
+
+
+# The CloudWatch metric filter behind the sync email alert (#37, docs/hosting/sync_alerts.md):
+# it counts any sync worker log event that contains one of these phrases (case-sensitive). The
+# last two are written by the Lambda runtime, not by the app. If a test below fails because a log
+# line was reworded, update the pattern here, in the doc, and in the metric filter in AWS.
+SYNC_ALERT_PATTERN = (
+    '?"Skipped" ?"Couldn\'t fetch competitions" ?"Sync failed" ?"Sync run failed" '
+    '?"Task timed out" ?"Runtime exited"'
+)
+SYNC_ALERT_PHRASES = re.findall(r'"([^"]+)"', SYNC_ALERT_PATTERN)
+SYNC_ALERTS_DOC = Path(__file__).resolve().parents[2] / "docs" / "hosting" / "sync_alerts.md"
+
+
+def _alerting_lines(caplog):
+    """The log messages the metric filter would count."""
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if any(phrase in r.getMessage() for phrase in SYNC_ALERT_PHRASES)
+    ]
+
+
+def test_sync_alert_pattern_is_the_one_in_the_doc():
+    assert SYNC_ALERT_PHRASES == [
+        "Skipped",
+        "Couldn't fetch competitions",
+        "Sync failed",
+        "Sync run failed",
+        "Task timed out",
+        "Runtime exited",
+    ]
+    assert SYNC_ALERT_PATTERN in SYNC_ALERTS_DOC.read_text(encoding="utf-8")
+
+
+def test_sync_alert_fires_once_for_skipped_matches(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    matches = [_match(9001, 1, 2), _match(9002, 3, 4, utc_date=None)]
+
+    meta = _run_sync(db_session, monkeypatch, matches)
+
+    assert meta.status == "PARTIAL"
+    assert _alerting_lines(caplog) == [meta.last_error]  # the summary, not each "Skipping match"
+
+
+def test_sync_alert_fires_for_a_failed_competition(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    failed = [("bundesliga", Exception("429 Client Error: Too Many Requests"))]
+
+    meta = _run_sync(db_session, monkeypatch, [_match(9101, 1, 2)], failed_competitions=failed)
+
+    assert meta.status == "PARTIAL"
+    assert _alerting_lines(caplog) == [meta.last_error]
+
+
+def test_sync_alert_fires_for_a_failed_sync(db_session, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    client = MagicMock()
+    client.fetch_all_matches.side_effect = AllCompetitionsFailedError("All 8 competitions failed.")
+    monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
+
+    assert sync_db.perform_sync(db_session, source="test") == "FAILED"
+
+    assert _alerting_lines(caplog) == ["Sync failed"]
+
+
+def test_sync_alert_fires_when_an_error_escapes_perform_sync(monkeypatch, caplog):
+    """E.g. the database is down, so even recording FAILED fails: the status stays IN_PROGRESS."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(sync_db, "SessionLocal", MagicMock)
+    monkeypatch.setattr(sync_db, "perform_sync", MagicMock(side_effect=Exception("db down")))
+
+    sync_db.sync_data(event={"source": "aws.scheduler"})
+
+    assert _alerting_lines(caplog) == ["Sync run failed"]
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_sync_alert_stays_quiet_for_a_clean_or_fresh_run(db_session, monkeypatch, caplog, fresh):
+    from app.services.sync_service import update_sync_metadata
+
+    caplog.set_level(logging.INFO)
+    if fresh:
+        update_sync_metadata(db_session, "matches_sync", status="SUCCESS")
+
+    _run_sync(
+        db_session,
+        monkeypatch,
+        [_match(9201, 1, 2), _match(9202, 3, 4)],
+        expected_outcome="FRESH" if fresh else None,
+    )
+    # sync_data's own start and finish lines too (the Lambda handler around perform_sync).
+    monkeypatch.setattr(sync_db, "SessionLocal", MagicMock)
+    monkeypatch.setattr(sync_db, "perform_sync", MagicMock(return_value="SUCCESS"))
+    sync_db.sync_data(event={"source": "aws.scheduler"})
+
+    assert "Sync run finished (triggered by scheduled)" in caplog.text
+    assert _alerting_lines(caplog) == []
