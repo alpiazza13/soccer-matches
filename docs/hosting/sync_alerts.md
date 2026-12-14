@@ -52,14 +52,19 @@ SNS → **Topics** → **Create topic**:
 
 CloudWatch → **Log groups** → `/aws/lambda/soccer-match-tracker-sync-worker` → **Actions** → **Create metric filter**:
 - Filter pattern: the pattern under [What the alert matches](#what-the-alert-matches), pasted as is.
-- **Test pattern**: choose **Custom log data** and paste these four lines:
+- **Test pattern**: choose **Custom log data** and paste these nine lines:
   ```
   Skipped 1 of 3 matches: [1002]. First error (1002): null value
   Couldn't fetch competitions: ['bundesliga']. First error (bundesliga): 429 Client Error
+  Sync failed
+  Sync run failed
+  Task timed out after 300.00 seconds
+  Runtime exited with error: signal: killed
+  Skipping match 1002: null value
   Sync run finished (triggered by scheduled)
   Fetching matches from 2026-12-07
   ```
-  **Test pattern** should report **2** matches out of 4: the first two.
+  **Test pattern** should report **6** matches out of 9: the first six, one per phrase. The last three are a normal run's lines (`Skipping match` is logged per match; only the `Skipped …` summary counts, once per run).
 
 **Next**:
 - Filter name: `sync-problems`
@@ -89,7 +94,7 @@ CloudWatch → **Alarms** → **Create alarm** → **Select metric** → **Socce
 - Name: `soccer-match-tracker-sync-problems`
 - Description: `A sync worker run skipped matches, couldn't fetch a competition, failed, or timed out. See docs/hosting/sync_alerts.md.`
 
-**Next** → **Create alarm.** It starts in **Insufficient data** and moves to **OK** within a few minutes.
+**Next** → **Create alarm.** It starts in **Insufficient data** and moves to **OK** within a few minutes. If you create it within about 10 minutes of step 3's fake line, it may go to **In alarm** once and email you: that's the fake line, and it already proves the whole chain works.
 
 ### 5. The not-running alarm
 
@@ -153,17 +158,15 @@ The email arrives within a minute or two. The alarm goes back to OK at its next 
 
 ## When an email arrives
 
-1. Find the lines (read-only; your terminal user can run this):
+1. Find the lines of the last three hours (read-only; your terminal user can run this):
    ```sh
-   PATTERN=$(cat <<'EOF'
-   ?"Skipped" ?"Couldn't fetch competitions" ?"Sync failed" ?"Sync run failed" ?"Task timed out" ?"Runtime exited"
-   EOF
-   )
+   PATTERN='?"Skipped" ?"Couldn'\''t fetch competitions" ?"Sync failed" ?"Sync run failed" ?"Task timed out" ?"Runtime exited"'
    aws logs filter-log-events --region us-east-2 \
      --log-group-name /aws/lambda/soccer-match-tracker-sync-worker \
      --start-time $(( ($(date +%s) - 3*3600) * 1000 )) --filter-pattern "$PATTERN" \
      --query 'events[].message' --output text
    ```
+   (`'\''` is how a shell writes the apostrophe of `Couldn't` inside single quotes.)
 2. What it usually means:
    - **`Couldn't fetch competitions`** with a `429` or `5xx` error: football-data.org refused or failed for that hour. The next run retries the same date window, so one email is usually nothing to do. If it repeats every hour, check the API's status and the token's plan.
    - **`Skipped N of M matches`**: the database refused those matches (the first error is in the line, the full one in the `Skipping match` lines just before it). Later runs retry them for about a week ([CODEBASE.md §7](../CODEBASE.md#perform_sync-lifecycle)); if the error repeats, it needs a fix.
