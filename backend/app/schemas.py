@@ -107,8 +107,9 @@ class MessageResponse(BaseModel):
 
 
 class ErrorDetail(BaseModel):
-    """FastAPI's body for an `HTTPException`, e.g. `{"detail": "Incorrect email or password"}`.
-    Only used to document error responses in OpenAPI."""
+    """The body of every error the API sends on purpose: an `HTTPException`, e.g.
+    `{"detail": "Incorrect email or password"}`, and a 422 (main.py's validation handler).
+    Only used to document error responses in OpenAPI (app/api/openapi.py)."""
 
     detail: str
 
