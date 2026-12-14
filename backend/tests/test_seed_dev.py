@@ -84,9 +84,10 @@ def test_seed_inserts_made_up_data(db_session, clock):
     assert all(m.home_team_id != m.away_team_id for m in matches)
     assert all(m.score["fullTime"]["home"] is not None for m in finished)
     assert all(m.score["fullTime"]["home"] is None for m in scheduled)
-    # Ids far from football-data.org's, and teams keep the sync's id = external_id.
+    # External ids far from football-data.org's; the matches point at the seeded teams (#31).
     assert matches[0].external_id == FIRST_MATCH_ID
-    assert all(t.id == t.external_id >= 990101 for t in db_session.scalars(select(Team)))
+    assert all(t.external_id >= 990101 for t in db_session.scalars(select(Team)))
+    assert all(m.home_team.external_id >= 990101 for m in matches)
 
 
 def test_seed_twice_updates_instead_of_adding(db_session, clock):

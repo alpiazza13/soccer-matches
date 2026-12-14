@@ -41,7 +41,8 @@ def test_upsert_competition_success(mock_db, sample_competition):
 
     call_args = mock_db.execute.call_args[0][0]
     inserted_values = call_args.compile().params
-    assert inserted_values["id"] == sample_competition.id
+    assert "id" not in inserted_values  # the database assigns it (#31)
+    assert inserted_values["external_id"] == sample_competition.id
     assert inserted_values["name"] == sample_competition.name
     assert inserted_values["code"] == sample_competition.code
 
@@ -73,7 +74,8 @@ def test_upsert_team_success(mock_db, sample_team):
     call_args = mock_db.execute.call_args[0][0]
     inserted_values = call_args.compile().params
 
-    assert inserted_values["id"] == sample_team.id
+    assert "id" not in inserted_values  # the database assigns it (#31)
+    assert inserted_values["external_id"] == sample_team.id
     assert inserted_values["name"] == sample_team.name
     assert inserted_values["short_name"] == sample_team.short_name
     assert inserted_values["tla"] == sample_team.tla
@@ -110,9 +112,10 @@ def test_upsert_match_success(mock_db, sample_match):
 
     assert inserted_values["external_id"] == m.match_id
     assert inserted_values["status"] == m.status
-    assert inserted_values["home_team_id"] == m.home_team.id
-    assert inserted_values["away_team_id"] == m.away_team.id
-    assert inserted_values["competition_id"] == m.competition.id
+    # The foreign keys are internal ids, looked up by the API ids (#31).
+    params = list(inserted_values.values())
+    assert all(i in params for i in (m.home_team.id, m.away_team.id, m.competition.id))
+    assert "home_team_id" not in inserted_values
     assert inserted_values["score"] == m.score.model_dump()
 
 
@@ -133,7 +136,10 @@ def test_upsert_match_statement_structure(mock_db, sample_match):
     compiled_stmt = str(stmt.compile(dialect=postgresql.dialect()))
 
     assert "INSERT INTO matches" in compiled_stmt
+    assert "(SELECT teams.id" in compiled_stmt
+    assert "(SELECT competitions.id" in compiled_stmt
     assert "ON CONFLICT (external_id) DO UPDATE SET" in compiled_stmt
+    assert "home_team_id = excluded.home_team_id" in compiled_stmt
     assert "utc_date =" in compiled_stmt
     assert "score =" in compiled_stmt
 
@@ -358,6 +364,61 @@ def test_upsert_team_and_competition_twice_updates_names(db_session, sample_matc
     assert (comp.name, comp.code) == ("Premier League 2", "PL2")
     assert db_session.scalar(select(func.count()).select_from(Team)) == 2
     assert db_session.scalar(select(func.count()).select_from(Competition)) == 1
+
+
+# #31: teams and competitions get their `id` from the database, not from the API, so Postgres's
+# id sequences advance and a row created without an id doesn't collide with a synced one.
+def test_upsert_match_points_at_internal_ids(db_session, sample_match):
+    # A team created first takes the low ids, so internal and API ids differ.
+    db_session.add(Team(external_id=999_001, name="Already Here"))
+    db_session.add(Competition(external_id=999_002, name="Already Here Cup", code="AHC"))
+    db_session.flush()
+
+    _upsert_all(db_session, sample_match)
+    db_session.flush()
+    db_session.expire_all()
+
+    match = db_session.scalars(select(Match).filter_by(external_id=sample_match.match_id)).one()
+    assert match.home_team.external_id == sample_match.home_team.id
+    assert match.away_team.external_id == sample_match.away_team.id
+    assert match.competition.external_id == sample_match.competition.id
+    assert match.home_team.id != sample_match.home_team.id  # the id is ours, not the API's
+
+
+def test_upsert_match_update_points_at_the_new_internal_ids(db_session, sample_match):
+    db_session.add(Team(external_id=999_001, name="Already Here"))
+    db_session.flush()
+    _upsert_all(db_session, sample_match)
+
+    # The API later reports a different home team (e.g. a corrected fixture).
+    new_home = TeamSchema(id=777, name="Replacement FC", short_name="Replacement", tla="RFC")
+    _upsert_all(db_session, sample_match.model_copy(update={"home_team": new_home}))
+    db_session.flush()
+    db_session.expire_all()
+
+    match = db_session.scalars(select(Match).filter_by(external_id=sample_match.match_id)).one()
+    assert match.home_team.external_id == 777
+    assert match.away_team.external_id == sample_match.away_team.id
+
+
+@pytest.mark.postgres_only
+def test_rows_created_without_id_after_a_sync_do_not_collide(db_session):
+    # The issue's case: synced teams with API ids 1 and 2, then a team added without an id.
+    # Before #31, the untouched sequence gave it id 1: duplicate key "teams_pkey".
+    _upsert_all(db_session, _match(3001, 1, 2, competition_id=1))
+    db_session.flush()
+
+    team = Team(external_id=999, name="New")
+    competition = Competition(external_id=998, name="New Cup", code="NEW")
+    db_session.add_all([team, competition])
+    db_session.flush()
+
+    assert db_session.scalar(select(func.count()).select_from(Team)) == 3
+    assert db_session.scalar(select(func.count()).select_from(Competition)) == 2
+    # And the sync keeps working after them.
+    _upsert_all(db_session, _match(3002, 3, 4, competition_id=2))
+    db_session.flush()
+    assert _stored_team_ids(db_session) == [1, 2, 3, 4, 999]
 
 
 # perform_sync() for real: mocked API, real upserts and sync metadata, on SQLite and Postgres.
