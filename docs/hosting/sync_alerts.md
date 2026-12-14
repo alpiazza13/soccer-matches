@@ -30,7 +30,7 @@ The metric filter pattern, which matches a log event containing any of these phr
 
 A run logs each of its own lines once (one `Skipped …` summary, not one per match), and the alarm only needs one. A clean run, or one that finds the data still fresh, logs none of them.
 
-The first four lines come from `backend/app/scripts/sync_db.py` (§7 of [CODEBASE.md](../CODEBASE.md#perform_sync-lifecycle)). If they're reworded, the alert silently stops matching, so `backend/tests/test_sync_db.py` keeps a copy of this pattern (`SYNC_ALERT_PATTERN`) and checks that each situation logs a line it matches, that clean runs don't, and that the pattern is still the one in this file. If you change the pattern, change it in all three places: the test, this file, and the metric filter in AWS.
+The first four lines come from `backend/app/scripts/sync_db.py` (§7 of [CODEBASE.md](../CODEBASE.md#perform_sync-lifecycle)). If they're reworded, the alert silently stops matching, so `backend/tests/test_sync_db.py` keeps a copy of this pattern (`SYNC_ALERT_PATTERN`) and checks that each situation logs a line it matches, that clean runs don't, and that both copies of the pattern in this file (above, and the command under [When an email arrives](#when-an-email-arrives)) still match it. If you change the pattern, change it in all four places: the test, the two copies in this file, and the metric filter in AWS.
 
 ## One-time setup
 

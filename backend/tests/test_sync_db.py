@@ -679,7 +679,10 @@ def test_sync_alert_pattern_is_the_one_in_the_doc():
         "Task timed out",
         "Runtime exited",
     ]
-    assert SYNC_ALERT_PATTERN in SYNC_ALERTS_DOC.read_text(encoding="utf-8")
+    doc = SYNC_ALERTS_DOC.read_text(encoding="utf-8")
+    assert SYNC_ALERT_PATTERN in doc  # the console copy
+    # The CLI copy, in single quotes, where the shell writes the apostrophe as '\''.
+    assert "PATTERN='" + SYNC_ALERT_PATTERN.replace("'", "'\\''") + "'" in doc
 
 
 def test_sync_alert_fires_once_for_skipped_matches(db_session, monkeypatch, caplog):
