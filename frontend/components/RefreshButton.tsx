@@ -44,8 +44,11 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
 
       const lastDate = new Date(lastSynced).getTime();
       const now = new Date().getTime();
-      // Rounded up, so it never promises a retry sooner than the backend allows one.
-      setRetryMinutes(Math.max(0, Math.ceil((lastDate + FRESHNESS_WINDOW_MS - now) / 60000)));
+      // Rounded up, so it never promises a retry sooner than the backend allows one. At most the
+      // whole window: a browser clock behind the server's, or a timestamp without a timezone
+      // (a SQLite backend), would otherwise give e.g. "Retry in 305 min".
+      const windowMinutes = FRESHNESS_WINDOW_MS / 60000;
+      setRetryMinutes(Math.min(windowMinutes, Math.max(0, Math.ceil((lastDate + FRESHNESS_WINDOW_MS - now) / 60000))));
       const diffInSeconds = Math.floor((now - lastDate) / 1000);
       const diffInMinutes = Math.floor(diffInSeconds / 60);
       const diffInHours = Math.floor(diffInMinutes / 60);

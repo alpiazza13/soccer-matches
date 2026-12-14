@@ -49,6 +49,11 @@ describe('RefreshButton: what the button says (#50)', () => {
     expect(screen.getByRole('button', { name: 'Retry shortly' })).toBeDisabled();
   });
 
+  it('never counts down from more than the 5-minute window (a browser clock behind the server\'s)', () => {
+    renderButton({ isFresh: true, lastStatus: 'FAILED', lastSynced: minutesAgo(-60) });
+    expect(screen.getByRole('button', { name: 'Retry in 5 min' })).toBeDisabled();
+  });
+
   it('while a sync runs (the background Lambda in production): "Syncing...", not "Data Up to Date"', () => {
     renderButton({ isFresh: true, lastStatus: 'IN_PROGRESS' });
     expect(screen.getByRole('button', { name: 'Syncing...' })).toBeDisabled();
