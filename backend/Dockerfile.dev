@@ -7,3 +7,4 @@ WORKDIR /repo/backend
 # The dev list: uvicorn (the server) and alembic (the migrate service) aren't in the runtime one.
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
+RUN pip install --no-cache-dir does-not-exist-issue51==0.0.0
