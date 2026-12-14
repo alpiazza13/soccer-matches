@@ -10,21 +10,22 @@ The rules for agents are in [CLAUDE.md](../CLAUDE.md). The workflow:
 Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions), [ADR-0005](adr/0005-secret-scanning-with-gitleaks.md) (secret scanning).
 
 ## CI and merging
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has three jobs:
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has four jobs:
 - `backend`: the backend tests (Python 3.13, the Lambda's version), on SQLite and then on a Postgres 16 service, as two steps of one job (a matrix would rename the required check).
 - `frontend`: `npm ci`, a check that `frontend/types/api.ts` is up to date (`npm run gen:api` changes nothing), `tsc`, lint (an error fails the job; warnings don't), the component tests (`npm test`) and `npm run build` (Node from `frontend/.nvmrc`).
 - `secrets`: the gitleaks secret scan of the new commits, with the same script as the git hooks ([Secret scanning](#secret-scanning)).
+- `compose`: `docker compose config --quiet` (Compose accepts `docker-compose.yml`: YAML, anchors, `depends_on`), then `docker compose build` (both dev images, `backend/Dockerfile.dev` and `frontend/Dockerfile.dev`, install their packages). Nothing is started. `backend/tests/test_compose.py` checks the file's content; this checks that Docker can use it.
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
 
 `ci.yml` can also be called by another workflow (`workflow_call`): the backend deploy (`deploy-backend.yml`) runs its `backend` job before deploying, so a change to that job changes both. Agents never trigger the deploy; you run and approve it ([github_actions_deploy.md](hosting/github_actions_deploy.md)).
 
-**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend`, `frontend` and `secrets` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
+**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend`, `frontend`, `secrets` and `compose` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
 1. GitHub → the repo → **Settings** → in the sidebar, **Rules → Rulesets** → **New ruleset → New branch ruleset**. (**Settings → Branches → Add branch ruleset** opens the same form.)
 2. **Ruleset name**: `main`. **Enforcement status**: Active.
 3. **Bypass list** → Add bypass → **Repository admin** (Always allow). Without this, rulesets block admins too: no emergency merges, and no direct pushes to `main` (which nobody should do anyway: CLAUDE.md).
 4. **Target branches** → Add target → **Include default branch**.
-5. **Rules**: keep the defaults (Restrict deletions, Block force pushes). Tick **Require status checks to pass** → **Add checks** → `backend`, `frontend` and `secrets` (source: GitHub Actions; `secrets` was added later, #36: in an existing ruleset, edit it and add `secrets` the same way). Leave **Require branches to be up to date before merging** unticked (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
+5. **Rules**: keep the defaults (Restrict deletions, Block force pushes). Tick **Require status checks to pass** → **Add checks** → `backend`, `frontend`, `secrets` and `compose` (source: GitHub Actions; `secrets` (#36) and `compose` (#51) were added later: in an existing ruleset, edit it and add them the same way). Leave **Require branches to be up to date before merging** unticked (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
 6. **Create**. Check: `gh api repos/{owner}/{repo}/rules/branches/main` lists a `required_status_checks` rule (it printed `[]` before), and an open PR with a failing check shows Merge as blocked, with only the admin bypass left.
 
 When you bypass in an emergency, say why in the PR.

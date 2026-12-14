@@ -33,6 +33,14 @@ docker compose up --build               # after a change to backend/requirements
 ```
 A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`). `tests/test_compose.py` fails until it has one (or is listed there as not needed).
 
+**Check it like CI does** (the `compose` job, #51), after editing `docker-compose.yml`, a `Dockerfile.dev`, `backend/requirements*.txt` or `frontend/package-lock.json`. Neither command starts a container or takes a port, so it works while another folder runs the stack:
+```
+docker compose config --quiet           # no output and exit 0, or the error (e.g. depends on undefined service "sead")
+docker compose build                    # the dev images; a package an image can't install fails here
+docker compose down --rmi local         # afterwards: removes this folder's images (and stops its stack, if it runs one)
+```
+Leave out `--quiet` only to read the resolved file yourself: it prints every value, the football token from your shell included.
+
 **Try the sign-in lockout** (#12, CODEBASE §3). In the browser: create an account, sign out, sign in with a wrong password 5 times ("Incorrect email or password"), then a 6th time, even with the right password: "Too many failed sign-in attempts. Try again in 15 minutes." Another email still signs in. With curl, which also shows the `Retry-After` header (seconds):
 ```
 curl -si -X POST localhost:8000/token -d 'username=you@example.com&password=wrong' | grep -iE '^HTTP|^retry-after'
@@ -49,7 +57,7 @@ cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-on
 ```
 Error response from daemon: ... Bind for 127.0.0.1:5434 failed: port is already allocated
 ```
-`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's database volume and images (about 2 GB, named after the folder) stay until `docker compose down -v --rmi local`: run it there before `scripts/worktree.sh remove`. If you forget, `remove` warns and prints the command to run (`docker compose -p <folder> down -v --rmi local`, which works without the folder while the containers exist). `docker volume ls` (`<folder>_pgdata`) and `docker images` (`<folder>-backend`, `<folder>-frontend`) list leftovers; `--rmi local` only finds the images while the stack's containers exist, so after a plain `down` remove them by name with `docker rmi`, and a volume with `docker volume rm`.
+`docker compose ls` shows which folder's stack runs (CONFIG FILES column); a plain dev server on 8000 or 3000 shows in `lsof -nP -iTCP:8000 -sTCP:LISTEN` instead. Stop the stack where it runs (if it's yours), then `docker compose down` in the folder that failed, to remove its unstarted containers, and `up` again there. Don't set `COMPOSE_PROJECT_NAME` (in your shell or a `.env` in the repo root): it would give every folder the same stack again. Each worktree's database volume and images (about 2 GB, named after the folder) stay until `docker compose down -v --rmi local`: run it there before `scripts/worktree.sh remove`. If you forget, `remove` warns and prints the command to run (`docker compose -p <folder> down -v --rmi local`, which works without the folder while the containers exist). `docker volume ls` (`<folder>_pgdata`) and `docker images` (`<folder>-backend`, `-migrate`, `-seed` and `-frontend`: the first three are built from `backend/Dockerfile.dev`, one per service: they share the Python base layers, but each has its own copy of the installed packages) list leftovers. In the folder, `docker compose down -v --rmi local` removes them any time; the `-p <folder>` form only finds them while the stack's containers exist, so once the folder is gone after a plain `down`, remove them by name with `docker rmi`, and a volume with `docker volume rm`.
 
 ## 1. Run the test suite
 The tests use a throwaway SQLite database and mock the football API, so they never touch Supabase or use your API token:
