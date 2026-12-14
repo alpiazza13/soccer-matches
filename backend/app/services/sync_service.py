@@ -11,7 +11,8 @@ def _get_sync_metadata(db: Session, sync_key: str) -> SyncMetadata | None:
     return db.scalar(select(SyncMetadata).where(SyncMetadata.sync_key == sync_key))
 
 
-# Helper to check if a sync is actually needed
+# Helper to check if a sync is actually needed. The frontend's FRESHNESS_WINDOW_MS
+# (frontend/components/RefreshButton.tsx) repeats the 300 s for its "Retry in N min": keep the two the same.
 def get_sync_freshness(db: Session, sync_key: str, threshold_seconds: int = 300) -> bool:
     sync_meta = _get_sync_metadata(db, sync_key)
     if not sync_meta or not sync_meta.last_run_at:

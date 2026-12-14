@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, TriangleAlert } from 'lucide-react';
-import { api, authHeader } from '../lib/api';
+import { api, authHeader, errorDetail } from '../lib/api';
 
 interface RefreshButtonProps {
   onSyncComplete: () => void;
@@ -12,6 +12,14 @@ interface RefreshButtonProps {
   lastStatus?: string | null;
   token: string;
 }
+
+// How long a sync counts as fresh: the backend's get_sync_freshness() threshold_seconds
+// (backend/app/services/sync_service.py). Keep the two the same. Only used for "Retry in N min";
+// whether the button can be pressed comes from the backend's is_fresh.
+const FRESHNESS_WINDOW_MS = 5 * 60 * 1000;
+
+// After these, the button says when it can be pressed again rather than "Data Up to Date" (#50).
+const RETRY_STATUSES = new Set(['FAILED', 'PARTIAL']);
 
 // Only problems get a line; SUCCESS, IN_PROGRESS and an unknown status show nothing.
 const STATUS_WARNINGS: Record<string, { text: string; className: string }> = {
@@ -23,16 +31,21 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
   const warning = lastStatus ? STATUS_WARNINGS[lastStatus] : undefined;
   const [isSyncing, setIsSyncing] = useState(false);
   const [timeAgo, setTimeAgo] = useState<string>('');
+  // Minutes until the sync that just failed or skipped matches stops counting as fresh.
+  const [retryMinutes, setRetryMinutes] = useState(0);
 
   useEffect(() => {
     const calculateTimeAgo = () => {
       if (!lastSynced) {
         setTimeAgo('Never synced');
+        setRetryMinutes(0);
         return;
       }
 
       const lastDate = new Date(lastSynced).getTime();
       const now = new Date().getTime();
+      // Rounded up, so it never promises a retry sooner than the backend allows one.
+      setRetryMinutes(Math.max(0, Math.ceil((lastDate + FRESHNESS_WINDOW_MS - now) / 60000)));
       const diffInSeconds = Math.floor((now - lastDate) / 1000);
       const diffInMinutes = Math.floor(diffInSeconds / 60);
       const diffInHours = Math.floor(diffInMinutes / 60);
@@ -53,7 +66,7 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
     };
 
     calculateTimeAgo();
-    const interval = setInterval(calculateTimeAgo, 60000); // Run calculateTimeAgo every minute
+    const interval = setInterval(calculateTimeAgo, 15000); // Every 15 s, so "Retry in N min" keeps up
     return () => clearInterval(interval); // Cleanup on unmount
   }, [lastSynced]);
 
@@ -65,15 +78,21 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
       const { data, error, response } = await api.POST('/api/matches/sync', { headers: authHeader(token) });
 
       if (response.ok && data) {
-        // This will display "Database synced successfully"  OR "Data is already fresh..." from your backend logic
-        alert(data.message); 
+        // "Database synced successfully", "Database synced, but some matches were skipped.",
+        // "Sync started in the background." or "Data is already fresh."
+        alert(data.message);
         onSyncComplete();
       } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
-      } else if (response.ok || !(error && typeof error === 'object')) {
-        // No JSON body (empty, or e.g. a gateway's HTML error page): res.json() used to throw here, which
-        // showed "Connection error". Other JSON errors stay silent, as before.
+      } else if (response.ok) {
+        // 2xx without a JSON body.
         alert("Connection error");
+      } else {
+        // E.g. a 500 for a failed sync (#50): its detail, or a generic message when the body isn't
+        // the backend's JSON (a gateway's HTML error page). Then reload the status, so the button
+        // and "Last sync failed" show what happened without waiting for the next poll.
+        alert(errorDetail(error) ?? "Sync failed");
+        onSyncComplete();
       }
 
     } catch (error) {
@@ -84,27 +103,44 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
     }
   };
 
+  // What the button shows. While the data is fresh it can't be pressed; it says "Data Up to Date"
+  // only when the last sync worked (#50).
+  const state = isSyncing || (isFresh && lastStatus === 'IN_PROGRESS')
+    ? 'syncing'
+    : isFresh && lastStatus && RETRY_STATUSES.has(lastStatus)
+      ? 'wait'
+      : isFresh
+        ? 'fresh'
+        : 'ready';
+
+  const label = {
+    syncing: 'Syncing...',
+    wait: retryMinutes > 0 ? `Retry in ${retryMinutes} min` : 'Retry shortly',
+    fresh: 'Data Up to Date',
+    ready: 'Refresh Data',
+  }[state];
+
   return (
       <div className="flex flex-col items-end gap-1">
         <button
           onClick={handleRefresh}
-          disabled={isSyncing || isFresh}
+          disabled={state !== 'ready'}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all shadow-sm
-            ${isSyncing 
-              ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
-              : isFresh
+            ${state === 'syncing' || state === 'wait'
+              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+              : state === 'fresh'
                 ? 'bg-green-50 text-green-600 cursor-default' // Green state for fresh data
                 : 'bg-blue-50 text-blue-600 hover:bg-blue-100'}`}
         >
-          {isSyncing ? (
+          {state === 'syncing' ? (
             <RefreshCw size={14} className="animate-spin" />
-          ) : isFresh ? (
+          ) : state === 'fresh' ? (
             <CheckCircle2 size={14} />
           ) : (
             <RefreshCw size={14} />
           )}
-          
-          {isSyncing ? 'Syncing...' : isFresh ? 'Data Up to Date' : 'Refresh Data'}
+
+          {label}
         </button>
         
         {lastSynced && (
