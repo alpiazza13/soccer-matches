@@ -6,6 +6,7 @@ import { api, authHeader, errorDetail } from '../lib/api';
 
 interface RefreshButtonProps {
   onSyncComplete: () => void;
+  onUnauthorized: () => void;
   isFresh: boolean;           
   lastSynced: string | null;
   // How the last sync ended (GET /api/matches/sync/status). Missing on a backend older than #7.
@@ -27,7 +28,14 @@ const STATUS_WARNINGS: Record<string, { text: string; className: string }> = {
   FAILED: { text: 'Last sync failed', className: 'text-red-600' },
 };
 
-export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, lastStatus, token }: RefreshButtonProps) {
+export default function RefreshButton({
+  onSyncComplete,
+  onUnauthorized,
+  isFresh,
+  lastSynced,
+  lastStatus,
+  token,
+}: RefreshButtonProps) {
   const warning = lastStatus ? STATUS_WARNINGS[lastStatus] : undefined;
   const [isSyncing, setIsSyncing] = useState(false);
   const [timeAgo, setTimeAgo] = useState<string>('');
@@ -85,6 +93,8 @@ export default function RefreshButton({ onSyncComplete, isFresh, lastSynced, las
         // "Sync started in the background." or "Data is already fresh."
         alert(data.message);
         onSyncComplete();
+      } else if (response.status === 401) {
+        onUnauthorized();
       } else if (response.status === 429) {
         alert("Sync in progress. Please wait.");
       } else if (response.ok) {
