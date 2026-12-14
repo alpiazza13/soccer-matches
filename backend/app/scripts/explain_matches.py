@@ -124,22 +124,49 @@ def seed(
     return {"matches": n_matches, "users": n_users, "user_matches": len(user_matches)}
 
 
-def page_query_sql(user_id: int, hide_done: bool, limit: int = 20) -> str:
-    """The route's own query (first page), as Postgres SQL with the values filled in."""
-    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit)
+def page_query_sql(
+    user_id: int, hide_done: bool, limit: int = 20, before: tuple[datetime, int] | None = None
+) -> str:
+    """The route's own query, as Postgres SQL with the values filled in.
+
+    The first page, or with `before` (`(utc_date, external_id)`) the page after that match,
+    as Load More asks for it."""
+    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, before=before)
     return str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 
 def explain(engine: Engine, user_id: int = 1) -> str:
-    """EXPLAIN ANALYZE the first page for `hide_done` false and true; returns the report."""
+    """EXPLAIN ANALYZE, for `hide_done` false and true, the first page and a Load More page
+    whose cursor is the match halfway down the list; returns the report."""
     lines = []
     with engine.connect() as conn:
-        lines.append(f"-- matches: {conn.execute(text('SELECT count(*) FROM matches')).scalar()}")
-        for hide_done in (False, True):
-            sql = page_query_sql(user_id, hide_done)
-            conn.execute(text(sql)).all()  # warm the cache once, so the timing isn't a cold read
-            plan = conn.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + sql)).scalars().all()
-            lines += ["", f"-- hide_done={str(hide_done).lower()}, user {user_id}", *plan]
+        total = conn.execute(text("SELECT count(*) FROM matches")).scalar() or 0
+        lines.append(f"-- matches: {total}")
+        # The cursor: the match halfway down, in the route's order.
+        halfway = conn.execute(
+            text(
+                "SELECT utc_date, external_id FROM matches"
+                " ORDER BY utc_date DESC, external_id DESC OFFSET :n LIMIT 1"
+            ),
+            {"n": total // 2},
+        ).first()
+        pages: list[tuple[str, tuple[datetime, int] | None]] = [("first page", None)]
+        if halfway is not None:
+            pages.append(
+                (f"Load More after the match {total // 2 + 1} down", (halfway[0], halfway[1]))
+            )
+        for label, before in pages:
+            for hide_done in (False, True):
+                sql = page_query_sql(user_id, hide_done, before=before)
+                conn.execute(
+                    text(sql)
+                ).all()  # warm the cache once, so the timing isn't a cold read
+                plan = conn.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + sql)).scalars().all()
+                lines += [
+                    "",
+                    f"-- {label}, hide_done={str(hide_done).lower()}, user {user_id}",
+                    *plan,
+                ]
     return "\n".join(lines)
 
 
@@ -149,7 +176,9 @@ def main(argv: list[str] | None = None) -> None:
     seed_cmd = sub.add_parser("seed", help="empty the tables and insert made-up data")
     seed_cmd.add_argument("matches", type=int)
     seed_cmd.add_argument("--users", type=int, default=20)
-    explain_cmd = sub.add_parser("explain", help="EXPLAIN ANALYZE the first page of GET /matches")
+    explain_cmd = sub.add_parser(
+        "explain", help="EXPLAIN ANALYZE GET /matches: the first page and one Load More page"
+    )
     explain_cmd.add_argument("--user-id", type=int, default=1)
     args = parser.parse_args(argv)
 
