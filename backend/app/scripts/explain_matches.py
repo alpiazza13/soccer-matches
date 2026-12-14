@@ -126,7 +126,7 @@ def seed(
 
 def page_query_sql(user_id: int, hide_done: bool, limit: int = 20) -> str:
     """The route's own query (first page), as Postgres SQL with the values filled in."""
-    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, offset=0)
+    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit)
     return str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 

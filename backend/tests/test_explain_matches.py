@@ -92,9 +92,7 @@ def test_seed_and_explain_on_postgres():
 
             # The app can list the seeded data: every row serializes like GET /matches does it.
             with Session(engine) as db:
-                rows = db.execute(
-                    matches_page_query(user_id=1, hide_done=False, limit=100, offset=0)
-                ).all()
+                rows = db.execute(matches_page_query(user_id=1, hide_done=False, limit=100)).all()
                 assert len(rows) == 100
                 for match, _ in rows:
                     MatchSchema.model_validate(match)

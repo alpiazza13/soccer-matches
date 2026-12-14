@@ -16,7 +16,7 @@ def make_user(db_session, email: str) -> User:
 
 
 def page(db_session, user_id: int, hide_done: bool) -> list[tuple[int | None, bool | None]]:
-    stmt = matches_page_query(user_id, hide_done, limit=100, offset=0)
+    stmt = matches_page_query(user_id, hide_done, limit=100)
     assert isinstance(stmt, Select)
     return [(match.external_id, is_done) for match, is_done in db_session.execute(stmt).all()]
 
