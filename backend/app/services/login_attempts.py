@@ -94,6 +94,8 @@ def start_attempt(
 
     if len(others) >= limits.max_failures:
         # By id, not db.delete(): a concurrent successful sign-in may already have removed it.
+        # SQLite can reuse this id, so don't leave the expired object in the identity map.
+        db.expunge(attempt)
         db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt_id))
         db.commit()
         raise LoginBlocked(retry_after_seconds(list(others), limits, now))
