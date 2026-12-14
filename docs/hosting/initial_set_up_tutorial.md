@@ -238,11 +238,11 @@ We will utilize the _same_ pushed ECR image to instantiate **two separate Lambda
 5. Under **Configure routes**, map the Method to `ANY` and set the Resource path to `/{proxy+}`. This forwards all wildcard sub-routing (like `/matches` or `/token`) directly to FastAPI. Select `soccer-match-tracker-api` for **Integration target**
 6. Complete the wizard and copy your public invocation URL.
 
-#### Step 5.2: Automate the Hourly Ingestion (EventBridge)
+#### Step 5.2: Automate the Hourly Ingestion (EventBridge Scheduler)
 
 1. Navigate to **Amazon EventBridge** -> **Schedules** and click **Create schedule**.
 2. Name it `hourly-soccer-data-sync`.
-3. Set the schedule pattern to a standard cron rate expression: `cron(0 * * * ? *)` (this tells AWS to fire the rule exactly at the top of every hour).
+3. Choose a **Recurring schedule**, **Rate-based**, `rate(1 hours)`, with a **Flexible time window** of 5 minutes. This is what the live schedule uses: a rate counts from the moment the schedule is created, so it fires at that minute past each hour (about :50 for ours), up to 5 minutes late. To fire on the hour instead, choose **Cron-based** with `cron(0 * * * ? *)`.
 4. Set the **Target** to **AWS Lambda function** and choose your `soccer-match-tracker-sync-worker`.
 5. For the **Role**, choose the existing sync worker role. If not done already, update the Trust relationships of this role in the IAM Console to include `scheduler.amazonaws.com`. 
 6. Click **Create**.

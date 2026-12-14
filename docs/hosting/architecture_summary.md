@@ -63,11 +63,11 @@ Docker is an industry-standard containerization platform that encapsulates appli
 		
 		API Gateway provides the public web address and the security guardrails, while your Lambda contains the actual FastAPI code that decides what data to return.
 - 
-**Amazon EventBridge**
+**Amazon EventBridge Scheduler**
 
 	- **What it is:** A serverless routing engine that coordinates automated tasks and data flows across the cloud environment.
 	    
-	- **Application:** Manages our automated execution schedules, triggering the background Sync Worker exactly once every hour without human intervention.
+	- **Application:** Manages our automated execution schedules, triggering the background Sync Worker once an hour without human intervention (schedule `hourly-soccer-data-sync`; see Dual Ingestion Triggers below for when it fires).
 				
 - **AWS Amplify**
     
@@ -114,7 +114,7 @@ To resolve these restrictions, the runtime architecture splits synchronization r
 
 The `sync-worker` is structurally decoupled so that it can be invoked independently by two entirely distinct event sources:
 
-- **Automated Schedule (Amazon EventBridge):** A native AWS serverless event bus service configured with a fixed schedule expression: `cron(0 * * * ? *)`. At the top of every hour, EventBridge automatically broadcasts a scheduled invocation event payload directly to the Sync Worker Lambda to ingest the latest data.
+- **Automated Schedule (Amazon EventBridge Scheduler):** The schedule `hourly-soccer-data-sync` (group `default`, us-east-2), not an EventBridge rule, invokes the Sync Worker Lambda with the expression `rate(1 hours)`. A rate counts from when the schedule was created (2026-08-08, 23:50 Eastern), so it fires around **:50 past each hour**, not on the hour, and its 5-minute flexible time window lets AWS start it up to 5 minutes later (e.g. 12:52). The schedule's own retries are off (`MaximumRetryAttempts` 0), so if Scheduler can't invoke the Lambda, nothing runs until the next hour. A sync that fails inside the Lambda isn't retried either: `sync_data()` catches the error (the run records `FAILED`) and the next hourly run starts afresh. (Lambda's own retry setting for these invocations hasn't been checked: reading it needs `lambda:GetFunctionEventInvokeConfig`, which the terminal IAM user lacks.) Its invocations reach `sync_data()` with `source` `aws.scheduler`, which `sync_data()` labels `scheduled`, so the logs say "triggered by scheduled" (CODEBASE §7). To check the live settings (read-only): `aws scheduler get-schedule --region us-east-2 --name hourly-soccer-data-sync`.
     
 - **Manual Trigger (Frontend "Refresh Data" Button):** When a user triggers an on-demand sync from the client UI, the frontend issues a request that offloads the execution to the `sync-worker` rather than processing the data sync within the main API Lambda itself.
     

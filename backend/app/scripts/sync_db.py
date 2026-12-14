@@ -184,7 +184,7 @@ def sync_data(event=None, context=None):
     # Default to local script if event is totally missing
     trigger_source = "local_script"
     if event is not None:
-        if event.get("source") == "aws.events":
+        if event.get("source") in ("aws.events", "aws.scheduler"):  # EventBridge rule, Scheduler
             trigger_source = "scheduled"
         else:
             trigger_source = event.get("source", "manual")

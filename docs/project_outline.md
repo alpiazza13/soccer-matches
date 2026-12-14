@@ -10,6 +10,6 @@ A web app to track which soccer matches I've watched.
 - **Infrastructure:**
     - **Frontend:** AWS Amplify (manages S3 + CloudFront for Next.js)
     - **Backend:** AWS Lambda + API Gateway (FastAPI)
-    - **Automation:** AWS EventBridge (fetch soccer matches daily at 3:00 AM)
+    - **Automation:** Amazon EventBridge Scheduler (fetch soccer matches hourly, around :50 past each hour)
 
 
