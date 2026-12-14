@@ -45,6 +45,7 @@ def get_last_sync_time(db: Session, sync_key: str) -> datetime | None:
 
 
 def get_last_sync_status(db: Session, sync_key: str) -> str | None:
-    """IN_PROGRESS, SUCCESS, PARTIAL (some matches skipped) or FAILED; None if never run."""
+    """IN_PROGRESS, SUCCESS, PARTIAL (some competitions or matches skipped) or FAILED; None if
+    never run."""
     sync_meta = _get_sync_metadata(db, sync_key)
     return sync_meta.status if sync_meta else None

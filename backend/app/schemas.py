@@ -126,5 +126,6 @@ class SyncStatusResponse(BaseModel):
 
     last_run_at: datetime | None
     is_fresh: bool
-    # IN_PROGRESS, SUCCESS, PARTIAL (some matches skipped) or FAILED; None if no sync has run.
+    # IN_PROGRESS, SUCCESS, PARTIAL (some competitions or matches skipped) or FAILED;
+    # None if no sync has run.
     status: str | None
