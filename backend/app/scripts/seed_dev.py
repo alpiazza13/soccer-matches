@@ -27,7 +27,7 @@ from app.utils.time_provider import DatetimeProvider, UtcDatetimeProvider
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "db"}  # `db`: the Compose service
 
 # External ids far above football-data.org's, so a real sync into the same database
-# never meets them. Teams and competitions also get them as `id`, as the sync does (#31).
+# never meets them. As in the sync, `id` is assigned by the database (#31).
 COMPETITIONS = [
     CompetitionSchema(id=990001, name="Demo League", code="DL"),
     CompetitionSchema(id=990002, name="Demo Cup", code="DC"),

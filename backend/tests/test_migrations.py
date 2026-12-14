@@ -17,7 +17,8 @@ from tests.isolated_process import ALEMBIC, REPO_ROOT, run_isolated
 BASELINE = "c1fd413d454f"
 UNIQUE_USER_MATCH = "aa4f28ec7f28"
 LOGIN_ATTEMPTS = "b7e3c9d2a4f1"
-HEAD = LOGIN_ATTEMPTS
+ID_SEQUENCES = "48b3ee4b29cf"
+HEAD = ID_SEQUENCES
 
 
 def alembic(db_url: str, *args: str) -> str:
@@ -155,6 +156,79 @@ def test_login_attempts_migration_upgrades_and_downgrades(migrations_db_url):
 
     alembic(migrations_db_url, "upgrade", "head")
     assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"
+
+
+def insert_without_id(db_url: str) -> tuple[int, int]:
+    """Insert a team and a competition the way the sync does since #31 (no id);
+    return their ids."""
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as conn:
+            team_id = conn.execute(
+                text("INSERT INTO teams (external_id, name) VALUES (999, 'New') RETURNING id")
+            ).scalar_one()
+            competition_id = conn.execute(
+                text(
+                    "INSERT INTO competitions (external_id, name, code) "
+                    "VALUES (998, 'New Cup', 'NEW') RETURNING id"
+                )
+            ).scalar_one()
+        return team_id, competition_id
+    finally:
+        engine.dispose()
+
+
+def test_id_sequences_migration_moves_past_ids_the_old_sync_inserted(migrations_db_url):
+    alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
+    # What the sync stored before #31: the football-data id as the primary key.
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO teams (id, external_id, name) VALUES "
+                "(1, 1, '1. FC Köln'), (5, 5, 'FC Bayern München'), (57, 57, 'Arsenal FC')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO competitions (id, external_id, name, code) VALUES "
+                "(2002, 2002, 'Bundesliga', 'BL1'), (2021, 2021, 'Premier League', 'PL')"
+            )
+        )
+    engine.dispose()
+
+    alembic(migrations_db_url, "upgrade", ID_SEQUENCES)
+    assert insert_without_id(migrations_db_url) == (58, 2022)
+
+    # Downgrade changes nothing, and upgrading again is safe.
+    alembic(migrations_db_url, "downgrade", LOGIN_ATTEMPTS)
+    alembic(migrations_db_url, "upgrade", "head")
+    assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"
+
+
+def test_id_sequences_migration_on_empty_tables_starts_at_1(migrations_db_url):
+    alembic(migrations_db_url, "upgrade", "head")
+    assert insert_without_id(migrations_db_url) == (1, 1)
+
+
+def test_id_sequences_migration_fails_without_a_sequence(migrations_db_url):
+    """setval(NULL, ...) does nothing without an error, so a table without an id
+    sequence must stop the migration instead of letting it pass as applied."""
+    if not migrations_db_url.startswith("postgresql"):
+        pytest.skip("SQLite has no sequences: the migration does nothing there")
+    alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE teams ALTER COLUMN id DROP DEFAULT"))
+        conn.execute(text("DROP SEQUENCE teams_id_seq"))
+    engine.dispose()
+
+    result = run_isolated(
+        [str(ALEMBIC), "upgrade", ID_SEQUENCES], {"DATABASE_URL": migrations_db_url}, REPO_ROOT
+    )
+    assert result.returncode != 0
+    assert "no id sequence on teams" in result.stderr
+    assert alembic(migrations_db_url, "current").strip() == LOGIN_ATTEMPTS
 
 
 def test_models_match_migrations_at_head(migrations_db_url):

@@ -29,12 +29,14 @@ def get_sync_start_date(db: Session) -> str:
     return DEFAULT_SYNC_START_DATE
 
 
+# Teams and competitions are keyed by `external_id` (the football-data.org id) only, like matches:
+# `id` is ours, assigned by the database. Inserting the API id as `id` never advanced Postgres's
+# id sequences, so any row created without one collided with a synced row (#31).
 def upsert_competition(db: Session, competition: CompetitionSchema):
     """Handles Competition table logic."""
     stmt = (
         insert(Competition)
         .values(
-            id=competition.id,
             external_id=competition.id,
             name=competition.name,
             code=competition.code,
@@ -52,7 +54,6 @@ def upsert_team(db: Session, team: TeamSchema):
     stmt = (
         insert(Team)
         .values(
-            id=team.id,
             external_id=team.id,
             name=team.name,
             short_name=team.short_name,
@@ -70,32 +71,40 @@ def upsert_team(db: Session, team: TeamSchema):
     db.execute(stmt)
 
 
+def _team_id(external_id: int):
+    """The internal id of the team with this football-data.org id, as a scalar subquery."""
+    return select(Team.id).where(Team.external_id == external_id).scalar_subquery()
+
+
+def _competition_id(external_id: int):
+    """The internal id of the competition with this football-data.org id, as a scalar subquery."""
+    return select(Competition.id).where(Competition.external_id == external_id).scalar_subquery()
+
+
 def upsert_match(db: Session, m: MatchSchema):
-    """Handles Match table logic."""
+    """Handles Match table logic. Its teams and competition must be stored already (the sync
+    upserts them first): the foreign keys are their internal ids, looked up by `external_id`."""
     # Convert the score object to a dict to ensure JSON serialization
     score_dict = m.score.model_dump()
-    stmt = (
-        insert(Match)
-        .values(
-            external_id=m.match_id,
-            utc_date=m.utc_date,
-            status=m.status,
-            home_team_id=m.home_team.id,
-            away_team_id=m.away_team.id,
-            competition_id=m.competition.id,
-            score=score_dict,
-        )
-        .on_conflict_do_update(
-            index_elements=[Match.external_id.name],
-            set_={
-                Match.competition_id.name: m.competition.id,
-                Match.status.name: m.status,
-                Match.utc_date.name: m.utc_date,
-                Match.home_team_id.name: m.home_team.id,
-                Match.away_team_id.name: m.away_team.id,
-                Match.score.name: score_dict,
-            },
-        )
+    stmt = insert(Match).values(
+        external_id=m.match_id,
+        utc_date=m.utc_date,
+        status=m.status,
+        home_team_id=_team_id(m.home_team.id),
+        away_team_id=_team_id(m.away_team.id),
+        competition_id=_competition_id(m.competition.id),
+        score=score_dict,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[Match.external_id.name],
+        set_={
+            Match.competition_id.name: stmt.excluded.competition_id,
+            Match.status.name: stmt.excluded.status,
+            Match.utc_date.name: stmt.excluded.utc_date,
+            Match.home_team_id.name: stmt.excluded.home_team_id,
+            Match.away_team_id.name: stmt.excluded.away_team_id,
+            Match.score.name: stmt.excluded.score,
+        },
     )
     db.execute(stmt)
 
