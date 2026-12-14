@@ -26,4 +26,4 @@ The repo is public and local files hold real secrets (`DATABASE_URL` with the da
 - Commits take about a second longer.
 - Worktrees on branches made before this merged run no hooks until they merge `main`.
 - The default rules don't recognize this repo's own formats (a Postgres URL with a password, a hex `SECRET_KEY`), so the reviewer still checks the diff by eye. A custom rule for those is possible later.
-- Hooks are local: anything committed without them (another clone without the setting, GitHub's web editor) is caught only by review.
+- Hooks are local: anything committed without them (another clone without the setting, GitHub's web editor) is caught only by review. Update (2026-12-14, #36): CI's `secrets` job runs `gitleaks.sh range` on every pull request's commits and every push to `main`, with a pinned gitleaks release checked by SHA-256 (not `gitleaks/gitleaks-action`, which has its own scan logic: no message scan, its own range, a report that can hold the value). It is a required check. A finding there is already on GitHub, so the secret is rotated either way; CI is a backstop, the hooks still come first.

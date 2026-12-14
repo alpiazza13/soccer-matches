@@ -110,7 +110,7 @@ Then **STOP** and wait for the go-ahead. If the task needs nothing from the owne
 
 ## Phase 6 — Hand-off — **STOP**
 Tell the owner, concisely:
-1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Report CI status (`gh pr checks <n>`; the `backend` and `frontend` jobs of `.github/workflows/ci.yml`). If a check fails, read its log (`gh run view <run-id> --log-failed`), fix it (reviewed before the push like any other commit), and say so; never hand off a red PR without explaining why. If it's still running, say so and check again before the walkthrough.
+1. The PR link and a short summary (lead with what they asked for; flag anything surprising). Report CI status (`gh pr checks <n>`; the `backend`, `frontend` and `secrets` jobs of `.github/workflows/ci.yml`). If a check fails, read its log (`gh run view <run-id> --log-failed`), fix it (reviewed before the push like any other commit), and say so; never hand off a red PR without explaining why. If it's still running, say so and check again before the walkthrough.
 2. Offer the **commit-by-commit walkthrough**, and say the verification steps come right after it. If they decline, go straight to "Verification".
 3. Remind them nothing is merged, that merging is theirs, and what the Release section says merging will do.
 

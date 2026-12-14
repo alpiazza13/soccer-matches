@@ -10,20 +10,21 @@ The rules for agents are in [CLAUDE.md](../CLAUDE.md). The workflow:
 Decisions: [ADR-0001](adr/0001-agent-workflow.md) (the workflow), [ADR-0002](adr/0002-parallel-sessions-in-worktrees.md) (parallel sessions), [ADR-0005](adr/0005-secret-scanning-with-gitleaks.md) (secret scanning).
 
 ## CI and merging
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has two jobs:
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`. It has three jobs:
 - `backend`: the backend tests (Python 3.13, the Lambda's version), on SQLite and then on a Postgres 16 service, as two steps of one job (a matrix would rename the required check).
 - `frontend`: `npm ci`, a check that `frontend/types/api.ts` is up to date (`npm run gen:api` changes nothing), `tsc`, lint (an error fails the job; warnings don't), the component tests (`npm test`) and `npm run build` (Node from `frontend/.nvmrc`).
+- `secrets`: the gitleaks secret scan of the new commits, with the same script as the git hooks ([Secret scanning](#secret-scanning)).
 
 The PR page shows the result, or run `gh pr checks <n>`. `/implement` reports it at hand-off and waits for CI on `main` to pass before suggesting a backend deploy.
 
 `ci.yml` can also be called by another workflow (`workflow_call`): the backend deploy (`deploy-backend.yml`) runs its `backend` job before deploying, so a change to that job changes both. Agents never trigger the deploy; you run and approve it ([github_actions_deploy.md](hosting/github_actions_deploy.md)).
 
-**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend` and `frontend` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
+**Required checks** ([ADR-0003](adr/0003-ci-required-before-merge.md)). Merging to `main` deploys the frontend, so `backend`, `frontend` and `secrets` must pass before GitHub allows a merge. GitHub enforces this with a repository **ruleset** that you set up once (the checks must have run at least once so GitHub can suggest them; they ran on #28):
 1. GitHub → the repo → **Settings** → in the sidebar, **Rules → Rulesets** → **New ruleset → New branch ruleset**. (**Settings → Branches → Add branch ruleset** opens the same form.)
 2. **Ruleset name**: `main`. **Enforcement status**: Active.
 3. **Bypass list** → Add bypass → **Repository admin** (Always allow). Without this, rulesets block admins too: no emergency merges, and no direct pushes to `main` (which nobody should do anyway: CLAUDE.md).
 4. **Target branches** → Add target → **Include default branch**.
-5. **Rules**: keep the defaults (Restrict deletions, Block force pushes). Tick **Require status checks to pass** → **Add checks** → `backend` and `frontend` (source: GitHub Actions). Leave **Require branches to be up to date before merging** unticked (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
+5. **Rules**: keep the defaults (Restrict deletions, Block force pushes). Tick **Require status checks to pass** → **Add checks** → `backend`, `frontend` and `secrets` (source: GitHub Actions; `secrets` was added later, #36: in an existing ruleset, edit it and add `secrets` the same way). Leave **Require branches to be up to date before merging** unticked (ADR-0003 says why: the run on `main` after each merge catches two PRs that only break together).
 6. **Create**. Check: `gh api repos/{owner}/{repo}/rules/branches/main` lists a `required_status_checks` rule (it printed `[]` before), and an open PR with a failing check shows Merge as blocked, with only the admin bypass left.
 
 When you bypass in an emergency, say why in the PR.
@@ -31,7 +32,7 @@ When you bypass in an emergency, say why in the PR.
 (The older "Add classic branch protection rule" works too and lets admins bypass by default, but rulesets are what GitHub now recommends and can be inspected with the command in step 6.)
 
 ## Secret scanning
-The repo is public and agents commit often, so gitleaks (its default rules: AWS keys, GitHub tokens, private keys, generic API keys, …) checks every change before it can leave your machine ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md)).
+The repo is public and agents commit often, so gitleaks (its default rules: AWS keys, GitHub tokens, private keys, generic API keys, …) checks every change before it can leave your machine, and again in CI ([ADR-0005](adr/0005-secret-scanning-with-gitleaks.md)).
 
 **Setup, once per machine:**
 ```bash
@@ -48,6 +49,7 @@ The setting lives in the shared `.git/config`, so it covers the main folder and 
 | `git commit` | `.githooks/commit-msg` | the commit message |
 | `git push` | `.githooks/pre-push` | every commit being pushed that the remote doesn't have yet: its changes (merge conflict resolutions included) and its message, so it catches `--no-verify` commits |
 | `/implement` and the reviewer, before every push | by hand | `sh scripts/hooks/gitleaks.sh range origin/main..HEAD` |
+| every pull request and push to `main` | CI's `secrets` job | a PR's commits that `main` doesn't have (`<head> --not origin/main`), or the commits pushed to `main` (`<before>..<after>`) |
 
 A finding blocks the commit or push and prints only the rule ID, file, line and fingerprint, never the value (agents' output is logged):
 ```
@@ -61,6 +63,8 @@ The scripts fail closed: without gitleaks, with a range git can't read, when git
 - A real secret: remove it and commit again. If it's already in a commit (pushed or not), rotate it (a new database password, `SECRET_KEY` or token) and ask before rewriting history; agents never do either.
 - A false positive (e.g. a fake key in a test): prefer changing the test value. Otherwise add `# gitleaks:allow` at the end of that line, or put the finding's fingerprint (from the output) on its own line in `.gitleaksignore` at the repo root, and say why in the PR. In a commit message, reword it instead (a message finding names the commit, e.g. `github-pat  message of commit 7844e4aa`); if that commit already exists, rewording means rewriting history, so agents ask the owner.
 - Don't use `--no-verify`. If you do, the pre-push hook still scans those commits' changes and messages.
+
+**In CI.** Hooks are local, so they don't run for commits made in GitHub's web editor, by a cloud agent, or in a clone without `core.hooksPath` or gitleaks. The `secrets` job in `ci.yml` runs the same script on GitHub, so its public log has the same value-free output. It is a backstop, not a replacement: **a finding in CI means the secret is already on GitHub, so rotate it**, whatever happens to the PR. It downloads a pinned gitleaks release (`GITLEAKS_VERSION`) and checks it against `GITLEAKS_SHA256` before running it; to upgrade, change both, taking the hash of `gitleaks_<version>_linux_x64.tar.gz` from that release's `gitleaks_<version>_checksums.txt` (`gh release download v<version> -R gitleaks/gitleaks -p '*checksums.txt'`). Keep it at the version `gitleaks version` prints locally, so CI and the hooks use the same rules. A false positive is handled as above (`.gitleaksignore` or `gitleaks:allow` in the branch); the job reads `.gitleaksignore` from what it checks out (on a pull request, the branch merged with `main`), so an entry added in the PR applies to that PR's run. The same goes for the script: a PR runs its own `scripts/hooks/gitleaks.sh`, so a PR that changes it or `.gitleaksignore` could weaken its own scan. The job catches accidental leaks; changes to those files still need a careful review (`.claude/agents/reviewer.md` §1).
 
 gitleaks' default rules don't know this repo's own formats (a Supabase URL with a password, a hex `SECRET_KEY`), so the reviewer still reads the diff for those (`.claude/agents/reviewer.md` §1).
 
