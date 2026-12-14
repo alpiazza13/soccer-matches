@@ -9,7 +9,7 @@ import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
 
 export default function Home() {
-  const { token, logout, hideScores, setHideScores } = useUser();
+  const { token, logout, signOutIfCurrent, hideScores, setHideScores } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
@@ -33,6 +33,11 @@ export default function Home() {
         headers: authHeader(token),
       });
 
+      if (response.status === 401) {
+        signOutIfCurrent(token);
+        return;
+      }
+
       if (!response.ok) {
         throw new Error(errorDetail(error) ?? `Request failed with status ${response.status}`);
       }
@@ -52,7 +57,7 @@ export default function Home() {
       setIsLoadingMore(false);
       setIsMatchesLoading(false);
     }
-  }, [token, hideDone]);
+  }, [token, hideDone, signOutIfCurrent]);
 
   // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
   // for later requests): hide them here so they disappear at once.
@@ -130,7 +135,9 @@ export default function Home() {
     try {
       const { error, response } = await api.DELETE('/users/me', { headers: authHeader(token) });
 
-      if (response.ok) {
+      if (response.status === 401) {
+        signOutIfCurrent(token);
+      } else if (response.ok) {
         logout();
         alert("Your account has been successfully deleted.");
       } else {
@@ -184,6 +191,7 @@ export default function Home() {
               lastSynced={syncStatus?.last_run_at ?? null}
               lastStatus={syncStatus?.status ?? null}
               token={token}
+              onUnauthorized={() => signOutIfCurrent(token)}
             />
             
             <button 
