@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from app.config import Settings
-from app.services.football_api import FootballAPIClient
+from app.services.football_api import AllCompetitionsFailedError, FootballAPIClient
 
 
 class TestFootballAPIClient:
@@ -273,7 +273,7 @@ class TestFootballAPIClient:
 
         mock_http_session.get.side_effect = advance_time_after_call
 
-        processed_matches, raw_matches = client.fetch_all_matches(
+        processed_matches, raw_matches, failed = client.fetch_all_matches(
             date_from="2024-01-01", date_to="2024-01-31"
         )
 
@@ -281,6 +281,7 @@ class TestFootballAPIClient:
         assert mock_http_session.get.call_count == 8
         assert len(processed_matches) == 8  # One match per competition
         assert len(raw_matches) == 8
+        assert failed == []
 
 
 def test_fetch_all_matches_logs_a_failed_competition_without_the_token(
@@ -310,10 +311,47 @@ def test_fetch_all_matches_logs_a_failed_competition_without_the_token(
     )
 
     with caplog.at_level(logging.INFO, logger="app.services.football_api"):
-        processed, _ = client.fetch_all_matches(date_from="2024-01-01", date_to="2024-01-31")
+        processed, _, failed = client.fetch_all_matches(
+            date_from="2024-01-01", date_to="2024-01-31"
+        )
 
     assert processed == [] and mock_http_session.get.call_count == 8
+    assert [(name, type(e)) for name, e in failed] == [("serie a", requests.exceptions.HTTPError)]
     (error,) = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert error.getMessage() == "Fetching serie a matches failed" and error.exc_info
     assert "Requesting premier league matches from 2024-01-01 to 2024-01-31" in caplog.text
     assert api_token not in caplog.text
+
+
+def test_fetch_all_matches_raises_when_every_competition_fails(
+    api_token, mock_http_session, mock_time_provider, mock_datetime_provider
+):
+    """Nothing fetched at all (e.g. a wrong token, 403 for each) is an error, not a sync with
+    no new matches (#50). The message names the first failure, without the token."""
+    failed = MagicMock(status_code=403)
+    failed.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "403 Client Error: Forbidden for url: https://api.football-data.org/v4/competitions/2019"
+    )
+
+    def respond(*args, **kwargs):
+        mock_time_provider.advance_time(10.0)
+        return failed
+
+    mock_http_session.get.side_effect = respond
+    client = FootballAPIClient(
+        api_token=api_token,
+        http_session=mock_http_session,
+        time_provider=mock_time_provider,
+        datetime_provider=mock_datetime_provider,
+    )
+
+    with pytest.raises(AllCompetitionsFailedError) as exc_info:
+        client.fetch_all_matches(date_from="2024-01-01", date_to="2024-01-31")
+
+    assert mock_http_session.get.call_count == 8  # every competition was tried
+    assert str(exc_info.value) == (
+        "All 8 competitions failed. First error (serie a): 403 Client Error: Forbidden for url: "
+        "https://api.football-data.org/v4/competitions/2019"
+    )
+    assert isinstance(exc_info.value.__cause__, requests.exceptions.HTTPError)
+    assert api_token not in str(exc_info.value)

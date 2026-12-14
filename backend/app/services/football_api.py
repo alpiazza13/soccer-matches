@@ -7,6 +7,7 @@ import requests
 
 from app.config import get_settings
 from app.schemas import CompetitionSchema, MatchSchema, TeamSchema
+from app.utils.errors import first_line
 from app.utils.time_provider import (
     DatetimeProvider,
     SystemDatetimeProvider,
@@ -15,6 +16,10 @@ from app.utils.time_provider import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class AllCompetitionsFailedError(Exception):
+    """fetch_all_matches() got nothing: the request for every competition failed."""
 
 
 class FootballAPIClient:
@@ -211,27 +216,41 @@ class FootballAPIClient:
 
     def fetch_all_matches(
         self, date_from: str | None = None, date_to: str | None = None
-    ) -> tuple[list[MatchSchema], list[dict]]:
+    ) -> tuple[list[MatchSchema], list[dict], list[tuple[str, Exception]]]:
         """
-        Fetch matches from all supported competitions.
+        Fetch matches from all supported competitions. A competition that fails is logged and
+        skipped; the others still run.
 
         Args:
             date_from: Start date in YYYY-MM-DD format
             date_to: End date in YYYY-MM-DD format
 
         Returns:
-            Tuple of (all_processed_matches, all_raw_matches)
+            Tuple of (all_processed_matches, all_raw_matches, failed), where `failed` lists each
+            competition that failed with its error.
+
+        Raises:
+            AllCompetitionsFailedError: every competition failed (e.g. a wrong token), so there
+                is nothing to sync. Otherwise that would pass for a sync with no new matches.
         """
         all_processed_matches = []
         all_raw_matches = []
+        failed: list[tuple[str, Exception]] = []
 
         for competition in self.COMPETITION_IDS:
             try:
                 processed, raw = self.get_matches(competition, date_from, date_to)
                 all_processed_matches.extend(processed)
                 all_raw_matches.extend(raw)
-            except Exception:
+            except Exception as e:
                 logger.exception("Fetching %s matches failed", competition)
-                continue
+                failed.append((competition, e))
 
-        return all_processed_matches, all_raw_matches
+        if failed and len(failed) == len(self.COMPETITION_IDS):
+            first_name, first_error = failed[0]
+            raise AllCompetitionsFailedError(
+                f"All {len(failed)} competitions failed. "
+                f"First error ({first_name}): {first_line(first_error)}"
+            ) from first_error
+
+        return all_processed_matches, all_raw_matches, failed

@@ -185,7 +185,8 @@ export interface paths {
         /**
          * Trigger Sync
          * @description Manually triggers a sync with the Football API to update local matches.
-         *     Uses Lambda for async processing if configured, otherwise executes directly.
+         *     Uses Lambda for async processing if configured, otherwise executes directly, and then
+         *     reports how that sync ended: a failed one is a 500, as a failure to start the Lambda is.
          */
         post: operations["trigger_sync_api_matches_sync_post"];
         delete?: never;
