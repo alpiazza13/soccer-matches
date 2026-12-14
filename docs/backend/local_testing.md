@@ -33,6 +33,14 @@ docker compose up --build               # after a change to backend/requirements
 ```
 A new top-level folder or config file in `frontend/` needs a line under the `frontend` service's `volumes:`, since only the source is mounted (all of `frontend/` would bring in `.env.local` and the Mac's `node_modules`). `tests/test_compose.py` fails until it has one (or is listed there as not needed).
 
+**Check it like CI does** (the `compose` job, #51), after editing `docker-compose.yml`, a `Dockerfile.dev`, `backend/requirements*.txt` or `frontend/package-lock.json`. Neither command starts a container or takes a port, so it works while another folder runs the stack:
+```
+docker compose config --quiet           # no output and exit 0, or the error (e.g. depends on undefined service "sead")
+docker compose build                    # both dev images; a package the image can't install fails here
+docker compose down -v --rmi local      # afterwards, to remove the images the build made
+```
+Leave out `--quiet` only to read the resolved file yourself: it prints every value, the football token from your shell included.
+
 **Try the sign-in lockout** (#12, CODEBASE §3). In the browser: create an account, sign out, sign in with a wrong password 5 times ("Incorrect email or password"), then a 6th time, even with the right password: "Too many failed sign-in attempts. Try again in 15 minutes." Another email still signs in. With curl, which also shows the `Retry-After` header (seconds):
 ```
 curl -si -X POST localhost:8000/token -d 'username=you@example.com&password=wrong' | grep -iE '^HTTP|^retry-after'
