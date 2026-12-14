@@ -367,13 +367,15 @@ The match score is converted from the Pydantic object to a dictionary before bei
 
 A `PARTIAL` or `FAILED` run still counts as a run for freshness (`get_sync_freshness()` only looks at `last_run_at`), so the next sync waits the usual five minutes.
 
-A skipped match is retried by every later sync (hourly) while its date is within `LOOKBACK_DAYS` of the latest stored match: the window starts there and ends today, so it moves only as new matches are stored. That is about a week after the match's date while matches are being played, and longer over breaks. If the retry succeeds, the match is stored (the status is `SUCCESS` again once no other match is skipped). If it keeps failing, it falls out of the window, is never fetched again, and the next clean sync records `SUCCESS`: the match is then missing for good, or, if an earlier sync had stored it and only its update failed, stuck with its last stored data (e.g. no final score). Only the logs of those runs name it. The frontend shows `PARTIAL` and `FAILED` under the refresh button (§9); email alerts are #37.
+A skipped match is retried by every later sync (hourly, around :50 past the hour) while its date is within `LOOKBACK_DAYS` of the latest stored match: the window starts there and ends today, so it moves only as new matches are stored. That is about a week after the match's date while matches are being played, and longer over breaks. If the retry succeeds, the match is stored (the status is `SUCCESS` again once no other match is skipped). If it keeps failing, it falls out of the window, is never fetched again, and the next clean sync records `SUCCESS`: the match is then missing for good, or, if an earlier sync had stored it and only its update failed, stuck with its last stored data (e.g. no final score). Only the logs of those runs name it. The frontend shows `PARTIAL` and `FAILED` under the refresh button (§9); email alerts are #37.
 
 `sync_data()` creates and closes its own session and translates event payloads into a source label:
 
 - no event → `local_script`
 - `source == aws.events` → `scheduled`
 - another source → that source, defaulting to `manual`
+
+The live hourly schedule is EventBridge Scheduler, not an EventBridge rule, and its invocations carry `source` `aws.scheduler`, so they take the third branch and are logged as "triggered by aws.scheduler"; the `aws.events` branch matches nothing in production today. When it runs: [architecture_summary.md](hosting/architecture_summary.md#dual-ingestion-triggers-automated-vs-manual).
 
 The module’s CLI entry point refuses to run when the database URL setting contains `sqlite` (including the default), then calls `sync_data()`.
 

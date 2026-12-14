@@ -63,11 +63,11 @@ Docker is an industry-standard containerization platform that encapsulates appli
 		
 		API Gateway provides the public web address and the security guardrails, while your Lambda contains the actual FastAPI code that decides what data to return.
 - 
-**Amazon EventBridge**
+**Amazon EventBridge Scheduler**
 
 	- **What it is:** A serverless routing engine that coordinates automated tasks and data flows across the cloud environment.
 	    
-	- **Application:** Manages our automated execution schedules, triggering the background Sync Worker exactly once every hour without human intervention.
+	- **Application:** Manages our automated execution schedules, triggering the background Sync Worker once an hour without human intervention (schedule `hourly-soccer-data-sync`; see Dual Ingestion Triggers below for when it fires).
 				
 - **AWS Amplify**
     
@@ -114,7 +114,7 @@ To resolve these restrictions, the runtime architecture splits synchronization r
 
 The `sync-worker` is structurally decoupled so that it can be invoked independently by two entirely distinct event sources:
 
-- **Automated Schedule (Amazon EventBridge):** A native AWS serverless event bus service configured with a fixed schedule expression: `cron(0 * * * ? *)`. At the top of every hour, EventBridge automatically broadcasts a scheduled invocation event payload directly to the Sync Worker Lambda to ingest the latest data.
+- **Automated Schedule (Amazon EventBridge Scheduler):** The schedule `hourly-soccer-data-sync` (group `default`, us-east-2), not an EventBridge rule, invokes the Sync Worker Lambda with the expression `rate(1 hours)`. A rate counts from when the schedule was created (2026-08-08, 23:50 Eastern), so it fires around **:50 past each hour**, not on the hour, and its 5-minute flexible time window lets AWS start it up to 5 minutes later (e.g. 12:52). Retries are off (`MaximumRetryAttempts` 0): a failed invocation waits for the next hour. Its invocations reach `sync_data()` with `source` `aws.scheduler`, so the logs say "triggered by aws.scheduler" (CODEBASE §7). To check the live settings (read-only): `aws scheduler get-schedule --region us-east-2 --name hourly-soccer-data-sync`.
     
 - **Manual Trigger (Frontend "Refresh Data" Button):** When a user triggers an on-demand sync from the client UI, the frontend issues a request that offloads the execution to the `sync-worker` rather than processing the data sync within the main API Lambda itself.
     
