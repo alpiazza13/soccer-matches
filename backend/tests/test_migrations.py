@@ -211,6 +211,26 @@ def test_id_sequences_migration_on_empty_tables_starts_at_1(migrations_db_url):
     assert insert_without_id(migrations_db_url) == (1, 1)
 
 
+def test_id_sequences_migration_fails_without_a_sequence(migrations_db_url):
+    """setval(NULL, ...) does nothing without an error, so a table without an id
+    sequence must stop the migration instead of letting it pass as applied."""
+    if not migrations_db_url.startswith("postgresql"):
+        pytest.skip("SQLite has no sequences: the migration does nothing there")
+    alembic(migrations_db_url, "upgrade", LOGIN_ATTEMPTS)
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE teams ALTER COLUMN id DROP DEFAULT"))
+        conn.execute(text("DROP SEQUENCE teams_id_seq"))
+    engine.dispose()
+
+    result = run_isolated(
+        [str(ALEMBIC), "upgrade", ID_SEQUENCES], {"DATABASE_URL": migrations_db_url}, REPO_ROOT
+    )
+    assert result.returncode != 0
+    assert "no id sequence on teams" in result.stderr
+    assert alembic(migrations_db_url, "current").strip() == LOGIN_ATTEMPTS
+
+
 def test_models_match_migrations_at_head(migrations_db_url):
     """`alembic check`: the migrations build exactly the schema models.py describes,
     so a model change without a migration (or the reverse) fails here."""

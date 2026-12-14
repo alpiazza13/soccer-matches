@@ -38,12 +38,19 @@ def upgrade() -> None:
     if bind.dialect.name != "postgresql":
         return  # SQLite assigns max(id) + 1 by itself: no sequence to move.
     for table in TABLES:
+        sequence = bind.execute(
+            sa.text(f"SELECT pg_get_serial_sequence('{table}', 'id')")
+        ).scalar()
+        if sequence is None:
+            # setval(NULL, ...) returns NULL without an error: fail instead of doing nothing.
+            raise RuntimeError(f"no id sequence on {table}")
         # is_called = false: the next nextval() returns exactly this value.
         bind.execute(
             sa.text(
-                f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                f"SELECT setval(CAST(:sequence AS regclass), "
                 f"COALESCE((SELECT max(id) FROM {table}), 0) + 1, false)"
-            )
+            ),
+            {"sequence": sequence},
         )
 
 
