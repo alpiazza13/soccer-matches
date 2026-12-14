@@ -19,7 +19,7 @@ Then open http://localhost:3000, create an account (any email and a password of 
 
 **What it never uses.** Every setting is written in `docker-compose.yml`: a local `DATABASE_URL`, a dev-only `SECRET_KEY`, `ENV=local` (so **Refresh Data** never invokes the production sync Lambda) and `PYTHON_DOTENV_DISABLED=1`. The ports are published on `127.0.0.1` only, so nothing else on your network can reach the database (password `postgres`) or the API. `backend/.env` and `frontend/.env.local` are never mounted or sent to Docker, so the stack can't reach Supabase.
 
-**Refresh Data.** With no football token, pressing it records a `FAILED` sync (the red "Last sync failed" under the button) and calls nothing; the route itself still answers "synced successfully" (CODEBASE §3). `FOOTBALL_DATA_API_TOKEN` is taken from your shell if set there: then the button calls the real API (free tier, 10 requests a minute; CLAUDE.md rule 3).
+**Refresh Data.** With no football token, pressing it records a `FAILED` sync and calls nothing: a popup says "Failed to sync with Football API. Check server logs.", the button says "Retry in 5 min" (counting down) above the red "Last sync failed", and the backend log has `Sync failed` with `API token is required` (CODEBASE §3, §9). `FOOTBALL_DATA_API_TOKEN` is taken from your shell if set there: then the button calls the real API (free tier, 10 requests a minute; CLAUDE.md rule 3).
 
 **Everyday commands** (from the repo root, or the worktree you started it in):
 ```
