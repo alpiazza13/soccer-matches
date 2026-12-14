@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.deps import CurrentUser, DbSession
 from app.config import Settings, get_settings
 from app.schemas import SyncStatusResponse, SyncTriggerResponse
-from app.scripts.sync_db import perform_sync
+from app.scripts.sync_db import SyncOutcome, perform_sync
 from app.services.sync_service import (
     get_last_sync_status,
     get_last_sync_time,
@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["sync"])
 
+SYNC_FAILED_DETAIL = "Failed to sync with Football API. Check server logs."
+
+# What a direct (local) sync answers, by perform_sync()'s outcome. FAILED is a 500 instead.
+SYNC_MESSAGES: dict[SyncOutcome, str] = {
+    "FRESH": "Data is already fresh.",
+    "SUCCESS": "Database synced successfully",
+    "PARTIAL": "Database synced, but some matches were skipped.",
+}
+
 
 @router.post("/api/matches/sync", response_model=SyncTriggerResponse)
 def trigger_sync(
@@ -31,7 +40,8 @@ def trigger_sync(
 ):
     """
     Manually triggers a sync with the Football API to update local matches.
-    Uses Lambda for async processing if configured, otherwise executes directly.
+    Uses Lambda for async processing if configured, otherwise executes directly, and then
+    reports how that sync ended: a failed one is a 500, as a failure to start the Lambda is.
     """
     try:
         # Check freshness first to avoid unnecessary work
@@ -47,10 +57,10 @@ def trigger_sync(
                 Payload=json.dumps({"source": "manual_api_trigger"}),
             )
             return SyncTriggerResponse(success=True, message="Sync started in the background.")
-        else:
-            # Direct execution (local development or testing)
-            perform_sync(db, source="manual_api_trigger")
-            return SyncTriggerResponse(success=True, message="Database synced successfully")
+
+        # Direct execution (local development or testing). perform_sync() handles its own
+        # errors: it has recorded FAILED with the real error and logged it.
+        outcome = perform_sync(db, source="manual_api_trigger")
 
     except Exception as e:
         # First, so the error is logged even if recording it below fails too (e.g. the database
@@ -58,9 +68,13 @@ def trigger_sync(
         logger.exception("Manual sync failed")
         db.rollback()
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
-        raise HTTPException(
-            status_code=500, detail="Failed to sync with Football API. Check server logs."
-        ) from e
+        raise HTTPException(status_code=500, detail=SYNC_FAILED_DETAIL) from e
+
+    # Outside the try: raised inside it, this 500 would be caught above and overwrite the
+    # recorded error with its own text.
+    if outcome == "FAILED":
+        raise HTTPException(status_code=500, detail=SYNC_FAILED_DETAIL)
+    return SyncTriggerResponse(success=True, message=SYNC_MESSAGES[outcome])
 
 
 @router.get("/api/matches/sync/status", response_model=SyncStatusResponse)

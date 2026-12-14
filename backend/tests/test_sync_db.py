@@ -12,6 +12,7 @@ from app.models import Competition, Match, SyncMetadata, Team
 from app.schemas import CompetitionSchema, MatchSchema, ScoreSchema, ScoreValues, TeamSchema
 from app.scripts import sync_db
 from app.scripts.sync_db import get_sync_start_date, upsert_competition, upsert_match, upsert_team
+from app.services.football_api import AllCompetitionsFailedError
 
 
 def test_get_sync_start_date_empty_db(db_session):
@@ -191,7 +192,7 @@ def test_sync_data_handles_exception(monkeypatch):
 def test_perform_sync_logic(monkeypatch, mock_db, sample_match):
     # Mock the API client and date logic
     client = MagicMock()
-    client.fetch_all_matches.return_value = ([sample_match], 1)
+    client.fetch_all_matches.return_value = ([sample_match], [], [])
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     monkeypatch.setattr(sync_db, "get_sync_start_date", lambda db: "2026-01-01")
 
@@ -220,7 +221,7 @@ def test_perform_sync_logic(monkeypatch, mock_db, sample_match):
 def test_perform_sync_does_not_close_db(monkeypatch, mock_db):
     # Setup minimal mocks to let perform_sync run
     client = MagicMock()
-    client.fetch_all_matches.return_value = ([], 0)
+    client.fetch_all_matches.return_value = ([], [], [])
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
 
     # Mock sync service functions
@@ -261,7 +262,7 @@ def test_perform_sync_updates_status_on_success(monkeypatch, mock_db, sample_mat
     from app.services import sync_service
 
     client = MagicMock()
-    client.fetch_all_matches.return_value = ([sample_match], 1)
+    client.fetch_all_matches.return_value = ([sample_match], [], [])
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
     monkeypatch.setattr(sync_db, "get_sync_start_date", lambda db: "2026-01-01")
 
@@ -449,13 +450,17 @@ def _match(match_id, home_id, away_id, competition_id=2001, **changes):
     return m.model_copy(update=changes)
 
 
-def _run_sync(db, monkeypatch, matches):
+def _run_sync(db, monkeypatch, matches, failed_competitions=(), expected_outcome=None):
+    """Run perform_sync() with the API mocked; returns the sync_metadata row. Checks that the
+    outcome it returns matches the status it stored (or `expected_outcome`, e.g. FRESH)."""
     client = MagicMock()
-    client.fetch_all_matches.return_value = (matches, len(matches))
+    client.fetch_all_matches.return_value = (matches, [], list(failed_competitions))
     monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
-    sync_db.perform_sync(db, source="test")
+    outcome = sync_db.perform_sync(db, source="test")
     db.expire_all()
-    return db.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
+    meta = db.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
+    assert outcome == (expected_outcome or meta.status)
+    return meta
 
 
 def _stored_match_ids(db):
@@ -557,3 +562,86 @@ def test_perform_sync_skips_a_match_that_fails_in_python(db_session, monkeypatch
     assert _stored_match_ids(db_session) == [5001, 5003]
     assert meta.status == "PARTIAL"
     assert meta.last_error.startswith("Skipped 1 of 3 matches: [5002]")
+
+
+# How perform_sync() ends: what it returns is what the manual sync route reports (#50).
+
+
+def test_perform_sync_returns_fresh_without_syncing(db_session, monkeypatch):
+    from app.services.sync_service import update_sync_metadata
+
+    update_sync_metadata(db_session, "matches_sync", status="SUCCESS")
+
+    meta = _run_sync(db_session, monkeypatch, [_match(6001, 1, 2)], expected_outcome="FRESH")
+
+    assert _stored_match_ids(db_session) == []
+    assert meta.status == "SUCCESS"
+
+
+def test_perform_sync_returns_failed_when_it_fails(db_session, monkeypatch, caplog):
+    def no_token():
+        raise ValueError("API token is required. Set FOOTBALL_DATA_API_TOKEN environment variable.")
+
+    monkeypatch.setattr(sync_db, "FootballAPIClient", no_token)
+
+    with caplog.at_level(logging.ERROR, logger="app.scripts.sync_db"):
+        assert sync_db.perform_sync(db_session, source="test") == "FAILED"
+
+    meta = db_session.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
+    assert meta.status == "FAILED"
+    assert meta.last_error.startswith("API token is required.")
+    assert "Sync failed" in caplog.text
+
+
+def test_perform_sync_fails_when_every_competition_failed(db_session, monkeypatch):
+    client = MagicMock()
+    client.fetch_all_matches.side_effect = AllCompetitionsFailedError(
+        "All 8 competitions failed. First error (serie a): 403 Client Error"
+    )
+    monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: client)
+
+    assert sync_db.perform_sync(db_session, source="test") == "FAILED"
+
+    meta = db_session.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
+    assert meta.status == "FAILED"
+    assert meta.last_error == "All 8 competitions failed. First error (serie a): 403 Client Error"
+
+
+def test_perform_sync_failed_competition_makes_it_partial(db_session, monkeypatch, caplog):
+    """The matches of the other competitions are stored, but the sync isn't SUCCESS (#50)."""
+    caplog.set_level(logging.INFO, logger="app.scripts.sync_db")
+    failed = [("bundesliga", Exception("429 Client Error: Too Many Requests\nmore detail"))]
+
+    meta = _run_sync(db_session, monkeypatch, [_match(7001, 1, 2)], failed_competitions=failed)
+
+    assert _stored_match_ids(db_session) == [7001]
+    assert meta.status == "PARTIAL"
+    assert meta.last_error == (
+        "Couldn't fetch competitions: ['bundesliga']. "
+        "First error (bundesliga): 429 Client Error: Too Many Requests"
+    )
+    summary = [r for r in caplog.records if r.getMessage() == meta.last_error]
+    assert [r.levelno for r in summary] == [logging.WARNING]
+
+
+def test_perform_sync_partial_names_failed_competitions_and_skipped_matches(
+    db_session, monkeypatch
+):
+    failed = [("bundesliga", Exception("429")), ("euros", Exception("500"))]
+    matches = [_match(8001, 1, 2), _match(8002, 3, 4, utc_date=None)]
+
+    meta = _run_sync(db_session, monkeypatch, matches, failed_competitions=failed)
+
+    assert _stored_match_ids(db_session) == [8001]
+    assert meta.status == "PARTIAL"
+    assert meta.last_error.startswith(
+        "Couldn't fetch competitions: ['bundesliga', 'euros']. First error (bundesliga): 429 "
+        "Skipped 1 of 2 matches: [8002]."
+    )
+
+
+def test_failed_competitions_summary_is_capped():
+    failed = [(f"competition {i}", ValueError("x")) for i in range(500)]
+    summary = sync_db.failed_competitions_summary(failed)
+    assert len(summary) == sync_db.SKIPPED_SUMMARY_MAX_CHARS
+    assert summary.endswith("…")

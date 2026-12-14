@@ -2,6 +2,7 @@ import logging
 import os
 import sys
 from datetime import timedelta
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -17,6 +18,7 @@ from app.logging_config import configure_logging
 from app.models import Competition, Match, Team
 from app.schemas import CompetitionSchema, MatchSchema, TeamSchema
 from app.services.football_api import FootballAPIClient
+from app.utils.errors import first_line
 
 logger = logging.getLogger(__name__)
 
@@ -112,28 +114,49 @@ def upsert_match(db: Session, m: MatchSchema):
 SKIPPED_SUMMARY_MAX_CHARS = 2000
 
 
+def _capped(summary: str) -> str:
+    """At most SKIPPED_SUMMARY_MAX_CHARS characters, ending in "…" when cut."""
+    if len(summary) > SKIPPED_SUMMARY_MAX_CHARS:
+        return summary[: SKIPPED_SUMMARY_MAX_CHARS - 1] + "…"
+    return summary
+
+
 def skipped_summary(skipped: list[tuple[int, Exception]], total: int) -> str:
     """One line for logs and sync_metadata.last_error: every skipped match id, then the first
     line of the first error (the full errors, with SQL and parameters, are printed per match)."""
     ids = [match_id for match_id, _ in skipped]
     first_id, first_error = skipped[0]
-    first_line = (str(first_error).splitlines() or [type(first_error).__name__])[0]
-    summary = (
-        f"Skipped {len(ids)} of {total} matches: {ids}. First error ({first_id}): {first_line}"
+    return _capped(
+        f"Skipped {len(ids)} of {total} matches: {ids}. "
+        f"First error ({first_id}): {first_line(first_error)}"
     )
-    if len(summary) > SKIPPED_SUMMARY_MAX_CHARS:
-        summary = summary[: SKIPPED_SUMMARY_MAX_CHARS - 1] + "…"
-    return summary
 
 
-def perform_sync(db: Session, source: str = "scheduled"):
-    """Core logic to be called by both scheduled trigger and API"""
+def failed_competitions_summary(failed: list[tuple[str, Exception]]) -> str:
+    """One line for logs and sync_metadata.last_error: every competition whose matches couldn't
+    be fetched, then the first line of the first error (each is logged with its traceback)."""
+    names = [name for name, _ in failed]
+    first_name, first_error = failed[0]
+    return _capped(
+        f"Couldn't fetch competitions: {names}. "
+        f"First error ({first_name}): {first_line(first_error)}"
+    )
+
+
+# How perform_sync() ended. FRESH: it didn't run, the last sync was recent. PARTIAL: some
+# competitions or matches were skipped. The other three are also stored as sync_metadata.status.
+SyncOutcome = Literal["FRESH", "SUCCESS", "PARTIAL", "FAILED"]
+
+
+def perform_sync(db: Session, source: str = "scheduled") -> SyncOutcome:
+    """Core logic to be called by both scheduled trigger and API. Handles its own errors (records
+    FAILED and logs them) and returns how it ended, for the manual sync route to report."""
     from app.services.sync_service import get_sync_freshness, update_sync_metadata
 
     # Check freshness (Prevents redundant API calls)
     if get_sync_freshness(db, "matches_sync"):
         logger.info("Data is already fresh, nothing to sync (triggered by %s)", source)
-        return
+        return "FRESH"
 
     try:
         logger.info("Starting sync (triggered by %s)", source)
@@ -143,7 +166,7 @@ def perform_sync(db: Session, source: str = "scheduled"):
         client = FootballAPIClient()
         start_date = get_sync_start_date(db)
         logger.info("Fetching matches from %s", start_date)
-        processed_matches, _ = client.fetch_all_matches(date_from=start_date)
+        processed_matches, _, failed_competitions = client.fetch_all_matches(date_from=start_date)
 
         skipped: list[tuple[int, Exception]] = []
         for m in processed_matches:
@@ -162,19 +185,27 @@ def perform_sync(db: Session, source: str = "scheduled"):
                 skipped.append((m.match_id, e))
 
         db.commit()
-        # Release lock: PARTIAL if any match was skipped, so it can't pass for a clean sync.
+        # Release lock: PARTIAL if any competition or match was skipped, so it can't pass for a
+        # clean sync. (If every competition failed, fetch_all_matches raised: FAILED below.)
+        problems = []
+        if failed_competitions:
+            problems.append(failed_competitions_summary(failed_competitions))
         if skipped:
-            summary = skipped_summary(skipped, len(processed_matches))
+            problems.append(skipped_summary(skipped, len(processed_matches)))
+        if problems:
+            summary = _capped(" ".join(problems))
             logger.warning(summary)
             update_sync_metadata(db, "matches_sync", status="PARTIAL", error=summary)
-        else:
-            update_sync_metadata(db, "matches_sync", status="SUCCESS")
+            return "PARTIAL"
+        update_sync_metadata(db, "matches_sync", status="SUCCESS")
+        return "SUCCESS"
 
     except Exception as e:
         db.rollback()
         # Release lock with failure
         update_sync_metadata(db, "matches_sync", status="FAILED", error=str(e))
         logger.exception("Sync failed")
+        return "FAILED"
 
 
 def sync_data(event=None, context=None):

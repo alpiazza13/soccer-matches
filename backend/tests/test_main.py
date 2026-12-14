@@ -8,6 +8,7 @@ from unittest.mock import ANY, MagicMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.main import app
 from app.services.football_api import FootballAPIClient
@@ -221,7 +222,7 @@ class TestSyncEndpoint:
         self, client_with_db, monkeypatch, session_test_user, override_settings
     ):
         """Verify the endpoint executes sync directly when ENV is not 'production'."""
-        mock_perform = MagicMock()
+        mock_perform = MagicMock(return_value="SUCCESS")
         monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
         monkeypatch.setattr("app.api.routes.sync.perform_sync", mock_perform)
         monkeypatch.setattr("app.api.routes.sync.update_sync_metadata", MagicMock())
@@ -308,6 +309,82 @@ class TestSyncEndpoint:
 
         # Verify metadata was updated with FAILED status
         mock_update.assert_called_with(ANY, "matches_sync", status="FAILED", error="API Down")
+
+    # The direct path with the real perform_sync() and the football API mocked: the response
+    # says how the sync ended (#50), matching GET /api/matches/sync/status.
+    def _direct_sync(self, client, monkeypatch, headers, override_settings, fetch):
+        from app.scripts import sync_db
+
+        api = MagicMock()
+        api.fetch_all_matches.side_effect = fetch
+        monkeypatch.setattr(sync_db, "FootballAPIClient", lambda: api)
+        override_settings(env="local")
+        return client.post("/api/matches/sync", headers=headers)
+
+    def test_direct_sync_that_succeeds_says_so(
+        self, client_with_db, monkeypatch, session_test_user, override_settings, sample_match
+    ):
+        response = self._direct_sync(
+            client_with_db,
+            monkeypatch,
+            session_test_user["headers"],
+            override_settings,
+            lambda **kw: ([sample_match], [], []),
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"success": True, "message": "Database synced successfully"}
+        assert client_with_db.get("/api/matches/sync/status").json()["status"] == "SUCCESS"
+
+    def test_direct_sync_that_fails_returns_500_and_keeps_the_real_error(
+        self, client_with_db, db_session, monkeypatch, session_test_user, override_settings
+    ):
+        """Before #50 this answered 200 "Database synced successfully"."""
+        from app.models import SyncMetadata
+
+        def no_token(**kw):
+            raise ValueError("API token is required.")
+
+        response = self._direct_sync(
+            client_with_db, monkeypatch, session_test_user["headers"], override_settings, no_token
+        )
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Failed to sync with Football API. Check server logs."}
+        meta = db_session.scalars(select(SyncMetadata).filter_by(sync_key="matches_sync")).one()
+        # perform_sync()'s error, not overwritten by the route's own 500.
+        assert (meta.status, meta.last_error) == ("FAILED", "API token is required.")
+
+    def test_direct_sync_that_skips_matches_says_so(
+        self, client_with_db, monkeypatch, session_test_user, override_settings, sample_match
+    ):
+        response = self._direct_sync(
+            client_with_db,
+            monkeypatch,
+            session_test_user["headers"],
+            override_settings,
+            lambda **kw: ([sample_match], [], [("bundesliga", Exception("429"))]),
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "success": True,
+            "message": "Database synced, but some matches were skipped.",
+        }
+        assert client_with_db.get("/api/matches/sync/status").json()["status"] == "PARTIAL"
+
+    def test_direct_sync_that_finds_fresh_data_says_so(
+        self, client_with_db, monkeypatch, session_test_user, override_settings
+    ):
+        """Another sync ran between the route's freshness check and perform_sync()'s own."""
+        monkeypatch.setattr("app.api.routes.sync.get_sync_freshness", lambda db, key: False)
+        monkeypatch.setattr("app.api.routes.sync.perform_sync", MagicMock(return_value="FRESH"))
+        override_settings(env="local")
+
+        response = client_with_db.post("/api/matches/sync", headers=session_test_user["headers"])
+
+        assert response.status_code == 200
+        assert response.json() == {"success": True, "message": "Data is already fresh."}
 
     def test_get_sync_status_empty(self, client_with_db, user_payload, auth_headers):
         """Verify status endpoint when no sync has ever run."""
