@@ -255,6 +255,101 @@ describe('match list page', () => {
     expect(localStorage.getItem('soccer_access_token')).toBe(TOKEN);
   });
 
+  it("a late answer for the previous competition doesn't replace the current list", async () => {
+    signIn();
+    fakeBackend();
+    let releaseBundesliga!: () => void;
+    const bundesligaHeld = new Promise<void>((resolve) => (releaseBundesliga = resolve));
+    let bundesligaAnswered!: () => void;
+    const bundesligaDone = new Promise<void>((resolve) => (bundesligaAnswered = resolve));
+    server.use(
+      http.get(`${API}/matches`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('competition_id') === '2002') {
+          await bundesligaHeld;
+          bundesligaAnswered();
+          return HttpResponse.json([makeMatch({
+            external_id: 77,
+            home_team: { external_id: 70, name: 'Late Bundesliga FC', short_name: 'Late Bundesliga', tla: 'LBF' },
+          })]);
+        }
+        return HttpResponse.json(MATCHES);
+      }),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+    const filter = await screen.findByLabelText('Competition');
+    await screen.findByText('Alder');
+
+    await userEvent.selectOptions(filter, 'Bundesliga');
+    await userEvent.selectOptions(filter, 'All competitions');
+    expect(await screen.findByText('Alder')).toBeInTheDocument();
+
+    releaseBundesliga();
+    await bundesligaDone;
+    await delay(20);
+
+    expect(screen.queryByText('Late Bundesliga')).not.toBeInTheDocument();
+    expect(screen.getByText('Alder')).toBeInTheDocument();
+  });
+
+  it("a late Load More from before a sort change isn't appended to the new order", async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    let releaseLoadMore!: () => void;
+    const loadMoreHeld = new Promise<void>((resolve) => (releaseLoadMore = resolve));
+    let loadMoreAnswered!: () => void;
+    const loadMoreDone = new Promise<void>((resolve) => (loadMoreAnswered = resolve));
+    server.use(
+      http.get(`${API}/matches`, async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('before_match_id') === null) return undefined; // pagedBackend answers
+        matchRequests.push(query.toString());
+        await loadMoreHeld;
+        loadMoreAnswered();
+        return HttpResponse.json([makeMatch({
+          external_id: 99,
+          home_team: { external_id: 90, name: 'Late Page FC', short_name: 'Late Page', tla: 'LPF' },
+        })]);
+      }),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('before_match_id=120'));
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+
+    releaseLoadMore();
+    await loadMoreDone;
+    await delay(20);
+
+    expect(screen.queryByText('Late Page')).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Mark /)).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'Load More' })).toBeEnabled();
+  });
+
+  it('signing out resets the sort and the competition for the next sign-in', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await userEvent.selectOptions(await screen.findByLabelText('Competition'), 'Bundesliga');
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+    await waitFor(() => expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_asc&competition_id=2002',
+    ));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
+    await screen.findByText('Login or create an account to view your matches.');
+    act(() => {
+      localStorage.setItem('soccer_access_token', TOKEN);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+
+    await waitFor(() => expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc'));
+    expect(await screen.findByLabelText('Competition')).toHaveValue('');
+    expect(screen.getByLabelText('Sort')).toHaveValue('date_desc');
+  });
+
   it('signs out when deleting the account returns 401', async () => {
     signIn();
     fakeBackend();

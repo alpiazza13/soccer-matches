@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
@@ -21,6 +21,10 @@ export default function Home() {
   // null until GET /competitions answers, and if it fails: the filter is then not shown.
   const [competitions, setCompetitions] = useState<Competition[] | null>(null);
   const LIMIT = 20;
+  // Numbers each GET /matches; only the latest one may change the list. Changing the sort or the
+  // competition while a request is out (a first page or a Load More) would otherwise let the
+  // older answer land last: the wrong competition, or the other order appended to page 1.
+  const latestRequest = useRef(0);
 
   // `after` is the last match already fetched (null for the first page): the backend returns
   // only the ones after it in the current order, older ones newest first (before_*) and newer
@@ -29,6 +33,8 @@ export default function Home() {
   // match (#48).
   const fetchMatches = useCallback(async (after: Match | null) => {
     if (!token) return;
+    const request = ++latestRequest.current;
+    const isLatest = () => request === latestRequest.current;
     setIsMatchesLoading(true);
     if (after) {
       setIsLoadingMore(true);
@@ -54,6 +60,7 @@ export default function Home() {
         throw new Error(errorDetail(error) ?? `Request failed with status ${response.status}`);
       }
 
+      if (!isLatest()) return;
       const normalizedData = Array.isArray(newData) ? newData : [];
 
       setMatches(prev => {
@@ -64,10 +71,12 @@ export default function Home() {
       });
     } catch (error) {
       console.error("Failed to fetch matches:", error);
-      setMatches([]);
+      if (isLatest()) setMatches([]);
     } finally {
-      setIsLoadingMore(false);
-      setIsMatchesLoading(false);
+      if (isLatest()) {
+        setIsLoadingMore(false);
+        setIsMatchesLoading(false);
+      }
     }
   }, [token, hideDone, sort, competitionId, signOutIfCurrent]);
 
@@ -115,6 +124,11 @@ export default function Home() {
   useEffect(() => {
     if (!token) {
       setMatches([]);
+      // The next sign-in starts unfiltered: a competition kept from this session would stay
+      // applied with no select to clear it if that session's GET /competitions fails.
+      setSort('date_desc');
+      setCompetitionId(null);
+      setCompetitions(null);
     }
   }, [token]);
 
