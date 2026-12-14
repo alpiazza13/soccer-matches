@@ -158,9 +158,8 @@ def explain(engine: Engine, user_id: int = 1) -> str:
         for label, before in pages:
             for hide_done in (False, True):
                 sql = page_query_sql(user_id, hide_done, before=before)
-                conn.execute(
-                    text(sql)
-                ).all()  # warm the cache once, so the timing isn't a cold read
+                # Warm the cache once, so the timing isn't a cold read.
+                conn.execute(text(sql)).all()
                 plan = conn.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + sql)).scalars().all()
                 lines += [
                     "",
