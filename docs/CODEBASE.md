@@ -188,7 +188,7 @@ Every error a route sends on purpose has the same body, `ErrorDetail` (`{"detail
 - every `422` points to `ErrorDetail`, and FastAPI's `HTTPValidationError` and `ValidationError` schemas are removed;
 - every route with a bearer security requirement (one that depends on `CurrentUser`/`get_current_user`) documents `401` with `ErrorDetail` ("Could not validate credentials", or "Not authenticated" without a token), unless it declares its own.
 
-Other statuses are declared on the route with `responses=`: `POST /users` `400`, `POST /token` `401` and `429`, `POST /matches/{match_id}/status` `404`. `500` isn't documented: an unhandled exception answers with the plain text `Internal Server Error`, not JSON. Example: `GET /matches` documents `401` and `422`, both `ErrorDetail`; `GET /api/matches/sync/status` documents no error. Responses are unchanged; only the schema is.
+Other statuses are declared on the route with `responses=`: `POST /users` `400`, `POST /token` `401` and `429`, `POST /matches/{match_id}/status` `404`. `500` isn't documented: an unhandled exception answers with the plain text `Internal Server Error`, not JSON, so one `500` status has no single body; the JSON `500`s that `GET /matches` and `POST /api/matches/sync` raise themselves aren't declared either. Example: `GET /matches` documents `401` and `422`, both `ErrorDetail`; `GET /api/matches/sync/status` documents no error. Responses are unchanged; only the schema is.
 
 ## 4. Database model
 
