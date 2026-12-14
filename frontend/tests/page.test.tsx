@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import { UserProvider } from '../context/UserContext';
-import { API, makeMatch, server, signIn } from './server';
+import { API, makeMatch, server, signIn, TOKEN } from './server';
 
 const MATCHES = [
   makeMatch({ external_id: 1, home_team: { external_id: 11, name: 'Alder Town', short_name: 'Alder', tla: 'ALD' } }),
@@ -38,6 +38,67 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
+  it('signs out when loading matches returns 401', async () => {
+    signIn();
+    fakeBackend();
+    server.use(
+      http.get(`${API}/matches`, () =>
+        HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }),
+      ),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+
+    expect(await screen.findByText('Login or create an account to view your matches.')).toBeInTheDocument();
+    expect(localStorage.getItem('soccer_access_token')).toBeNull();
+  });
+
+  it("doesn't let a stale match-list 401 sign out a newer session", async () => {
+    signIn();
+    let markOldRequestStarted!: () => void;
+    const oldRequestStarted = new Promise<void>((resolve) => (markOldRequestStarted = resolve));
+    let failOldRequest!: () => void;
+    const oldRequest = new Promise<void>((resolve) => (failOldRequest = resolve));
+    server.use(
+      http.get(`${API}/matches`, async ({ request }) => {
+        if (request.headers.get('Authorization') === `Bearer ${TOKEN}`) {
+          markOldRequestStarted();
+          await oldRequest;
+          return HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 });
+        }
+        return HttpResponse.json([makeMatch({
+          external_id: 9,
+          home_team: { external_id: 19, name: 'New Session FC', short_name: 'New Session', tla: 'NEW' },
+        })]);
+      }),
+      http.get(`${API}/users/me`, ({ request }) => {
+        const authorization = request.headers.get('Authorization');
+        const isCurrentSession = authorization === `Bearer ${TOKEN}` || authorization === 'Bearer new-token';
+        return HttpResponse.json({
+          id: authorization === 'Bearer new-token' ? 2 : 1,
+          email: authorization === 'Bearer new-token' ? 'new@example.com' : 'fan@example.com',
+          hide_scores: false,
+        }, { status: isCurrentSession ? 200 : 401 });
+      }),
+      http.get(`${API}/api/matches/sync/status`, () =>
+        HttpResponse.json({ last_run_at: null, is_fresh: false, status: null }),
+      ),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+
+    await oldRequestStarted;
+    act(() => {
+      localStorage.setItem('soccer_access_token', 'new-token');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+    expect(await screen.findByText('New Session')).toBeInTheDocument();
+
+    failOldRequest();
+    await delay(20);
+
+    expect(localStorage.getItem('soccer_access_token')).toBe('new-token');
+    expect(screen.getByText('New Session')).toBeInTheDocument();
+  });
+
   it('"Hide Completed" asks for hide_done=true once and hides the done match', async () => {
     signIn();
     const matchRequests = fakeBackend();
@@ -104,6 +165,23 @@ describe('match list page', () => {
     expect(matchRequests.at(-1)).toBe(
       'limit=20&hide_done=true&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
     );
+  });
+
+  it('signs out when deleting the account returns 401', async () => {
+    signIn();
+    fakeBackend();
+    server.use(
+      http.delete(`${API}/users/me`, () =>
+        HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }),
+      ),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<UserProvider><Home /></UserProvider>);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Account' }));
+
+    expect(await screen.findByText('Login or create an account to view your matches.')).toBeInTheDocument();
+    expect(localStorage.getItem('soccer_access_token')).toBeNull();
   });
 });
 

@@ -404,7 +404,7 @@ Tokens:
 
 - `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when it's shorter than 32 bytes, as the test command's `test-only` is; it still works.
 - JWT algorithm is HS256.
-- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle or settings change gets `401`. In an open tab, a match-list fetch that gets `401` only empties the list (§10, item 6) until one of those happens.
+- Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle, settings change, match-list fetch, sync request or account deletion gets `401`. These requests sign out only if the token that made the request is still current, so a late `401` from an earlier session cannot sign out a newer one.
 - The subject (`sub`) is the user's id as a string (`"42"`). Tokens from before #11 carried the email, so they all became invalid with it (everyone signed in once).
 - `get_current_user()` decodes the bearer token, requires `exp` and `sub`, converts `sub` to an integer, loads the user by id (`db.get`), and returns `401` for an invalid or expired token, a missing claim, a non-numeric subject, or a user that no longer exists.
 - `/token` doesn't hash anything when the email has no account, so its response time can show whether an email is registered (unchanged by #11 and #12).
@@ -464,6 +464,7 @@ It displays backend `detail` errors (including `429`'s "Too many failed sign-in 
 - Optimistically updates completion status through `MatchCard`.
 - Deletes the account through `DELETE /users/me`.
 - Calls `RefreshButton` for synchronization.
+- A `401` from fetching matches or deleting the account signs out the current session and shows the login card.
 
 With `hideDone` on, the page also filters `matches` locally (`visibleMatches`). The server's filter covers every fetch; the local one hides the matches ticked since the last fetch, so they disappear at once. Paging uses the cursor rather than an offset, so these ticks don't make Load More skip anything (#48).
 
@@ -488,7 +489,7 @@ When `hideScores` is enabled, scores are blurred and individually clickable. Cli
 
 N is the time left in the freshness window, `lastSynced` plus `FRESHNESS_WINDOW_MS` (five minutes, a copy of the backend's `get_sync_freshness()` threshold, §3: a comment at each names the other), rounded up to whole minutes and capped at five (a browser clock behind the server's, or a SQLite timestamp without a timezone, would give more). Before #50 the button was green "Data Up to Date" for five minutes after a failed sync, above "Last sync failed". Under the "Last updated" text it shows a warning line when the last sync's `status` is `PARTIAL` (amber, "Last sync skipped some matches") or `FAILED` (red, "Last sync failed"), and nothing for any other status or when `status` is missing (a backend from before #7).
 
-It calls `POST /api/matches/sync` with the current user's bearer JWT. On success it shows the returned message in an `alert()` and invokes the parent callback (which reloads the matches and the sync status). On an error response other than `429` it shows the error's `detail` (`errorDetail()`), or "Sync failed" when the body isn't the backend's JSON (e.g. a gateway's HTML page), and invokes the callback too, so the red line appears at once; before #50 such errors showed nothing. It converts the last sync timestamp into relative text and recomputes it and N every 15 seconds.
+It calls `POST /api/matches/sync` with the current user's bearer JWT. On success it shows the returned message in an `alert()` and invokes the parent callback (which reloads the matches and the sync status). A `401` signs out the current session; other error responses except `429` show the error's `detail` (`errorDetail()`), or "Sync failed" when the body isn't the backend's JSON (e.g. a gateway's HTML page), and invoke the callback too, so the red line appears at once; before #50 such errors showed nothing. It converts the last sync timestamp into relative text and recomputes it and N every 15 seconds.
 
 The component explicitly handles `429`, although the current backend sync route does not return `429` itself.
 
@@ -501,7 +502,7 @@ The current implementation has several important contract details and inconsiste
 3. **Sync route authentication differs:** `POST /api/matches/sync` requires a valid bearer JWT; the frontend sends its current token. `GET /api/matches/sync/status` remains public and returns the last synchronization time, the freshness indicator and `status` (not `last_error`); the frontend shows `PARTIAL` and `FAILED` as a warning under the refresh button.
 4. **PostgreSQL-specific upsert:** The completion toggle picks the Postgres or SQLite `insert` from the session's dialect (§3), so it runs the same on both. The synchronization code imports `sqlalchemy.dialects.postgresql.insert`, so the production sync path is designed for PostgreSQL. A SQLite database is the default application database, but SQLite execution of these statements is not equivalent to the PostgreSQL dialect. The tests run them on both (CI runs the suite on Postgres too). Since #31 no upsert sets `id`, so Postgres's id sequences advance (§7).
 5. **Alembic URL behavior:** Online migrations use `get_settings().database_url`: the `DATABASE_URL` environment variable, else `backend/.env` (unless `PYTHON_DOTENV_DISABLED` is set). If neither sets it, `env.py` raises `DATABASE_URL is not set` instead of falling back to the local SQLite default. Offline migrations use the placeholder URL in `alembic.ini`.
-6. **No explicit page-level error state:** Match-fetch failures are logged and clear the list rather than showing a dedicated UI error.
+6. **No explicit page-level error state:** Non-`401` match-fetch failures are logged and clear the list rather than showing a dedicated UI error. A `401` from the match list, sync request or account deletion signs out only if the request's token is still current.
 7. **Verification is modeled but inactive:** `is_verified` is stored and tested as a future concern, but account verification is not implemented.
 
 ## 11. Tests
