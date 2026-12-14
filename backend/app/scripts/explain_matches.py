@@ -131,7 +131,7 @@ def page_query_sql(
 
     The first page, or with `before` (`(utc_date, external_id)`) the page after that match,
     as Load More asks for it."""
-    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, before=before)
+    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, cursor=before)
     return str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 
