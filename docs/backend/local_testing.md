@@ -96,7 +96,7 @@ Then start it:
 ```
 cd backend && ../venv/bin/uvicorn app.main:app --reload
 ```
-- http://127.0.0.1:8000/docs lists every endpoint and lets you try them out (`/health`, `/matches`, `/users`, `/token`, the sync routes).
+- http://127.0.0.1:8000/docs lists every endpoint and lets you try them out (`/health`, `/matches`, `/competitions`, `/users`, `/token`, the sync routes).
 - Per-user routes need a sign-in: create a user with `POST /users` (password at least 12 characters), then click **Authorize** in `/docs` and enter that email (in the "username" box) and password. Swagger gets the token from `/token` for you.
 
 ### Check a route without your `.env`
@@ -160,7 +160,7 @@ venv/bin/alembic current
 Expect a revision id. `DATABASE_URL is not set` means neither the shell nor `backend/.env` sets it. `Can't locate revision identified by '…'` means the database is stamped with a migration this repo no longer has (e.g. from before the history reset in commit 08b58cb); fixing that (`alembic stamp`) changes the database, so it's the owner's call.
 
 ## 5. See the match list's query plan
-`app.scripts.explain_matches` fills a throwaway local Postgres database with made-up data and runs `EXPLAIN ANALYZE` on `GET /matches` (the route's own query, from `services/matches.py`), for `hide_done` false and true: the first page, and a Load More page whose cursor is the match halfway down the list. It refuses any database not on `localhost`/`127.0.0.1` or not named `explain_*` (and, like the tests, a URL query string or a set `PGHOSTADDR`/`PGSERVICE`), because `seed` empties the tables. With the test Postgres from §1 running, from the repo root:
+`app.scripts.explain_matches` fills a throwaway local Postgres database with made-up data and runs `EXPLAIN ANALYZE` on `GET /matches` (the route's own query, from `services/matches.py`), for `hide_done` false and true: the first page and a Load More page whose cursor is the match halfway down the list, newest first and oldest first, and the first page of one competition (#54). It refuses any database not on `localhost`/`127.0.0.1` or not named `explain_*` (and, like the tests, a URL query string or a set `PGHOSTADDR`/`PGSERVICE`), because `seed` empties the tables. With the test Postgres from §1 running, from the repo root:
 ```
 docker exec test-postgres psql -U postgres -c "CREATE DATABASE explain_scratch"
 export PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/explain_scratch
@@ -170,4 +170,4 @@ venv/bin/alembic upgrade head                      # or an older revision, to se
 docker exec test-postgres psql -U postgres -c "DROP DATABASE explain_scratch"
 unset PYTHON_DOTENV_DISABLED DATABASE_URL
 ```
-What to look for: `Seq Scan on matches` plus `Sort` means every match is read and sorted; `Index Scan Backward using ix_matches_utc_date` under `Limit` means only one page is read; on the Load More page, `Index Cond: (utc_date <= …)` under it means Postgres jumps straight to the cursor (#48). Compare `Execution Time` at different sizes: the first grows with the table, the second doesn't, and the Load More page should cost the same as the first page. To compare before and after a migration, `alembic upgrade <previous revision>`, seed and explain, then `alembic upgrade head` and explain again (the data stays). Example output from #10 is in PR #40.
+What to look for: `Seq Scan on matches` plus `Sort` means every match is read and sorted; `Index Scan Backward using ix_matches_utc_date` under `Limit` means only one page is read; on the Load More page, `Index Cond: (utc_date <= …)` under it means Postgres jumps straight to the cursor (#48); oldest first shows `Index Scan using ix_matches_utc_date` (forwards) and `Index Cond: (utc_date >= …)`, and the competition page `Rows Removed by Filter` for the other competitions' matches it read past. Compare `Execution Time` at different sizes: the first grows with the table, the second doesn't, and the Load More page should cost the same as the first page. To compare before and after a migration, `alembic upgrade <previous revision>`, seed and explain, then `alembic upgrade head` and explain again (the data stays). Example output from #10 is in PR #40.
