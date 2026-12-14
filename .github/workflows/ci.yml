@@ -1,9 +1,11 @@
 # Checks every pull request and every push to main (ADR-0003). No secrets: tests use throwaway
 # databases (a SQLite file, then the Postgres service below) and mock the football API; the frontend
-# tests mock the backend (MSW) and the build uses a placeholder API URL.
+# tests mock the backend (MSW) and the build uses a placeholder API URL. The secrets job scans the new commits with
+# gitleaks (issue #36).
 # deploy-backend.yml also calls it (workflow_call) with backend_only, so the deploy runs the same
 # backend tests without a copy of this job (ADR-0006). Called that way, the checks are named
-# `test / backend`; pull requests and pushes keep `backend` and `frontend`, which the ruleset requires.
+# `test / backend` (and secrets is skipped); pull requests and pushes keep `backend`, `frontend` and `secrets`, which
+# the ruleset requires.
 name: CI
 
 on:
@@ -158,3 +160,54 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000
         run: npm run build
+
+  # The gitleaks secret scan (issue #36, ADR-0005), through the script the git hooks use, so this public log
+  # shows only rule ID, file, line, commit and fingerprint, never a value. A backstop for commits made without the
+  # local hooks (GitHub's web editor, a cloud agent, a clone without core.hooksPath): a finding here is already on
+  # GitHub, so rotate the secret whatever happens next. Pull requests and pushes only: when the deploy calls this
+  # file (workflow_call), it ships commits from main that this job has already scanned.
+  secrets:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Full history, so the range below can be read (the script fails closed when it can't). No stored token:
+      # this job runs a downloaded binary.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A pinned release, checked against its SHA-256 (from the release's checksums file) before it runs. The
+      # same version as the local hooks' (`gitleaks version`), so both apply the same default rules. To upgrade,
+      # change both values (docs/working_with_agents.md#secret-scanning).
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+
+      # Pull request: every commit on it that the base branch doesn't have (the pre-push hook's form), so a merge
+      # of main into the branch adds only what the merge changed. Push to main: the pushed commits (a merged PR's
+      # merge commit and its message, or a commit made in the web editor). Values go through env, never inline.
+      - name: Scan the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range="$PR_HEAD --not origin/$BASE_REF"
+          else
+            range="$BEFORE..$AFTER"
+          fi
+          sh scripts/hooks/gitleaks.sh range "$range"
