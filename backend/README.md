@@ -38,7 +38,7 @@ What each route does: [docs/CODEBASE.md §3](../docs/CODEBASE.md#3-backend-appli
 
 From the repo root:
 ```bash
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' ../venv/bin/python -m pytest -q
 ```
 
 The variables turn off `backend/.env` loading and use a throwaway database, so the tests never reach a real database or the football API. Don't run a bare `pytest`. More options: [docs/backend/local_testing.md](../docs/backend/local_testing.md) and [tests/README.md](tests/README.md).

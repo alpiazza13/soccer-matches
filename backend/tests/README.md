@@ -6,7 +6,7 @@ Unit and integration tests for the Soccer Match Tracker backend. They use a SQLi
 
 From the `backend` folder, always with these three variables at the start. They turn off `backend/.env` loading and use a throwaway database, so no test can reach a real database or use the real API token:
 ```bash
-PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q
+PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' ../venv/bin/python -m pytest -q
 ```
 
 Add to the end of that command:

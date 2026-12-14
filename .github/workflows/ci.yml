@@ -90,7 +90,7 @@ jobs:
         env:
           PYTHON_DOTENV_DISABLED: '1'
           DATABASE_URL: 'sqlite://'
-          SECRET_KEY: test-only
+          SECRET_KEY: 'test-only-not-a-secret-32-bytes!'
         run: python -m pytest -q
 
       # The same suite on the Postgres service, plus the `postgres_only` tests. conftest.py creates
@@ -101,7 +101,7 @@ jobs:
         env:
           PYTHON_DOTENV_DISABLED: '1'
           DATABASE_URL: 'sqlite://'
-          SECRET_KEY: test-only
+          SECRET_KEY: 'test-only-not-a-secret-32-bytes!'
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: python -m pytest -q
 

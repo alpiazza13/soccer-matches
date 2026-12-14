@@ -24,7 +24,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 (
   cd "$root/backend"
-  PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only \
+  PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' \
     "$python" -c 'import json, sys; from app.main import app; json.dump(app.openapi(), sys.stdout, indent=2)' \
     > "$tmp/openapi.json"
 )
