@@ -31,8 +31,7 @@ export default function Home() {
       });
 
       if (!response.ok) {
-        const detail = errorDetail(error);
-        throw new Error(typeof detail === 'string' ? detail : `Request failed with status ${response.status}`);
+        throw new Error(errorDetail(error) ?? `Request failed with status ${response.status}`);
       }
 
       const normalizedData = Array.isArray(newData) ? newData : [];
@@ -132,7 +131,7 @@ export default function Home() {
         logout();
         alert("Your account has been successfully deleted.");
       } else {
-          alert(`Error: ${errorDetail(error) || 'Could not delete account'}`);
+          alert(`Error: ${errorDetail(error) ?? 'Could not delete account'}`);
       }
     } catch (err) {
         console.error("Delete account failed:", err);
