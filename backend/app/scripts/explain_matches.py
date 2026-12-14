@@ -125,19 +125,38 @@ def seed(
 
 
 def page_query_sql(
-    user_id: int, hide_done: bool, limit: int = 20, before: tuple[datetime, int] | None = None
+    user_id: int,
+    hide_done: bool,
+    limit: int = 20,
+    cursor: tuple[datetime, int] | None = None,
+    *,
+    ascending: bool = False,
+    competition_id: int | None = None,
 ) -> str:
     """The route's own query, as Postgres SQL with the values filled in.
 
-    The first page, or with `before` (`(utc_date, external_id)`) the page after that match,
-    as Load More asks for it."""
-    stmt = matches_page_query(user_id=user_id, hide_done=hide_done, limit=limit, cursor=before)
+    The first page, or with `cursor` (`(utc_date, external_id)`) the page after that match,
+    as Load More asks for it; newest first, or oldest first with `ascending`, optionally
+    for one competition (its external_id) (#54)."""
+    stmt = matches_page_query(
+        user_id=user_id,
+        hide_done=hide_done,
+        limit=limit,
+        cursor=cursor,
+        ascending=ascending,
+        competition_id=competition_id,
+    )
     return str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+
+
+# One competition's external id in the seeded data (2001 to 2005), for the filtered pages.
+SEEDED_COMPETITION = 2001
 
 
 def explain(engine: Engine, user_id: int = 1) -> str:
     """EXPLAIN ANALYZE, for `hide_done` false and true, the first page and a Load More page
-    whose cursor is the match halfway down the list; returns the report."""
+    whose cursor is the match halfway down the list, newest first and oldest first, and the
+    first page of one competition; returns the report."""
     lines = []
     with engine.connect() as conn:
         total = conn.execute(text("SELECT count(*) FROM matches")).scalar() or 0
@@ -150,14 +169,28 @@ def explain(engine: Engine, user_id: int = 1) -> str:
             ),
             {"n": total // 2},
         ).first()
-        pages: list[tuple[str, tuple[datetime, int] | None]] = [("first page", None)]
+        # (label, cursor, ascending, competition_id)
+        pages: list[tuple[str, tuple[datetime, int] | None, bool, int | None]] = [
+            ("first page", None, False, None)
+        ]
         if halfway is not None:
-            pages.append(
-                (f"Load More after the match {total // 2 + 1} down", (halfway[0], halfway[1]))
-            )
-        for label, before in pages:
+            middle = (halfway[0], halfway[1])
+            pages.append((f"Load More after the match {total // 2 + 1} down", middle, False, None))
+        pages.append(("oldest first, first page", None, True, None))
+        if halfway is not None:
+            pages.append(("oldest first, Load More after the middle match", middle, True, None))
+        pages.append(
+            (f"competition {SEEDED_COMPETITION}, first page", None, False, SEEDED_COMPETITION)
+        )
+        for label, cursor, ascending, competition_id in pages:
             for hide_done in (False, True):
-                sql = page_query_sql(user_id, hide_done, before=before)
+                sql = page_query_sql(
+                    user_id,
+                    hide_done,
+                    cursor=cursor,
+                    ascending=ascending,
+                    competition_id=competition_id,
+                )
                 # Warm the cache once, so the timing isn't a cold read.
                 conn.execute(text(sql)).all()
                 plan = conn.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + sql)).scalars().all()
@@ -176,7 +209,8 @@ def main(argv: list[str] | None = None) -> None:
     seed_cmd.add_argument("matches", type=int)
     seed_cmd.add_argument("--users", type=int, default=20)
     explain_cmd = sub.add_parser(
-        "explain", help="EXPLAIN ANALYZE GET /matches: the first page and one Load More page"
+        "explain",
+        help="EXPLAIN ANALYZE GET /matches: first and Load More pages, both orders, one competition",
     )
     explain_cmd.add_argument("--user-id", type=int, default=1)
     args = parser.parse_args(argv)
