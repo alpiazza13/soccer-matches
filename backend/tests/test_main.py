@@ -139,21 +139,17 @@ def test_read_matches_pagination_and_filtering(client_with_db, persisted_match, 
     assert len(res_hide.json()) == 0
 
 
-def test_matches_pagination_offset(client_with_db, persisted_match, session_test_user):
-    """Verify that an offset greater than total records returns an empty list."""
-    res = client_with_db.get(
-        "/matches", params={"offset": 10}, headers=session_test_user["headers"]
-    )
-    assert res.status_code == 200
-    assert res.json() == []
-
-
 @pytest.mark.parametrize(
     "params, field",
-    [({"limit": 0}, "limit"), ({"limit": 101}, "limit"), ({"offset": -1}, "offset")],
+    [
+        ({"limit": 0}, "limit"),
+        ({"limit": 101}, "limit"),
+        ({"before_utc_date": "2026-03-07T15:00:00", "before_match_id": "x"}, "before_match_id"),
+        ({"before_utc_date": "yesterday", "before_match_id": 1}, "before_utc_date"),
+    ],
 )
 def test_matches_rejects_out_of_range_pagination(client_with_db, session_test_user, params, field):
-    """limit must be 1..100 and offset >= 0; the 422 uses the cleaned-up message format."""
+    """limit must be 1..100 and the cursor well-formed; the 422 uses the cleaned-up message format."""
     res = client_with_db.get("/matches", params=params, headers=session_test_user["headers"])
     assert res.status_code == 422
     assert res.json()["detail"].startswith(f"Invalid {field}:")
@@ -166,9 +162,9 @@ def test_matches_unauthenticated_is_401_before_validation(client_with_db):
 
 
 def test_matches_accepts_pagination_bounds(client_with_db, persisted_match, session_test_user):
-    """The edges of the allowed range still work: limit=100 and offset=0."""
+    """The edge of the allowed range still works: limit=100."""
     res = client_with_db.get(
-        "/matches", params={"limit": 100, "offset": 0}, headers=session_test_user["headers"]
+        "/matches", params={"limit": 100}, headers=session_test_user["headers"]
     )
     assert res.status_code == 200
     assert len(res.json()) == 1

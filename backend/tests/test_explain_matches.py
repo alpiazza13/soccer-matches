@@ -1,6 +1,7 @@
 """app.scripts.explain_matches: its local-only guard, the query it explains, and (Postgres) a small run."""
 
 import hashlib
+from datetime import datetime
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -63,9 +64,16 @@ def test_page_query_sql_is_the_route_query(hide_done):
         "LEFT OUTER JOIN user_matches ON matches.id = user_matches.match_id AND user_matches.user_id = 7"
         in sql
     )
-    assert "ORDER BY matches.utc_date DESC" in sql
+    assert "ORDER BY matches.utc_date DESC, matches.external_id DESC" in sql
     assert "LIMIT 20" in sql
     assert ("user_matches.is_done IS NULL" in sql) is hide_done
+    assert "matches.utc_date <=" not in sql
+
+
+def test_page_query_sql_with_a_cursor_is_the_load_more_query():
+    sql = page_query_sql(user_id=7, hide_done=True, before=(datetime(2020, 5, 1, 15, 0), 4242))
+    assert "matches.utc_date <= '2020-05-01 15:00:00'" in sql
+    assert "matches.external_id < 4242" in sql
 
 
 @pytest.mark.postgres_only
@@ -87,14 +95,15 @@ def test_seed_and_explain_on_postgres():
             report = explain(engine, user_id=1)
 
             assert report.startswith("-- matches: 300")
-            assert "-- hide_done=false, user 1" in report and "-- hide_done=true, user 1" in report
-            assert report.count("Execution Time") == 2
+            for page in ("first page", "Load More after the match 151 down"):
+                for hide_done in ("false", "true"):
+                    assert f"-- {page}, hide_done={hide_done}, user 1" in report
+            assert report.count("Execution Time") == 4
+            assert "Index Cond: (utc_date <=" in report
 
             # The app can list the seeded data: every row serializes like GET /matches does it.
             with Session(engine) as db:
-                rows = db.execute(
-                    matches_page_query(user_id=1, hide_done=False, limit=100, offset=0)
-                ).all()
+                rows = db.execute(matches_page_query(user_id=1, hide_done=False, limit=100)).all()
                 assert len(rows) == 100
                 for match, _ in rows:
                     MatchSchema.model_validate(match)
