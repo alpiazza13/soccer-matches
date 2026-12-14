@@ -24,10 +24,12 @@ def read_matches(
     hide_done: bool = False,
     limit: int = Query(20, ge=1, le=100),
     before_utc_date: datetime | None = Query(
-        None, description="With before_match_id: the utc_date of the last match already shown."
+        None,
+        description="With before_match_id: the utc_date of the last match of the previous page.",
     ),
     before_match_id: int | None = Query(
-        None, description="With before_utc_date: the external_id of the last match already shown."
+        None,
+        description="With before_utc_date: the external_id of the last match of the previous page.",
     ),
 ):
     """Return matches, newest first, with the current user's `is_done` state.

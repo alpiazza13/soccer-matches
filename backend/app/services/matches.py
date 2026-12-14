@@ -36,7 +36,8 @@ def matches_page_query(
     if before is not None:
         before_date, before_id = before
         # `utc_date <= d` first, as a plain range the planner reads from ix_matches_utc_date;
-        # the OR then drops the cursor match itself and the earlier ones at the same time.
+        # the OR then drops, among matches at the cursor's time, the cursor itself and those
+        # with a higher external_id (they came before it in the list).
         stmt = stmt.where(
             Match.utc_date <= before_date,
             or_(

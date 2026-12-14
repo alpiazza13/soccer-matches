@@ -86,7 +86,7 @@ describe('match list page', () => {
     }
   });
 
-  it('Load More starts after the last match fetched, even a ticked one that is hidden', async () => {
+  it('Load More sends the last match fetched as the cursor, here a ticked one that is hidden', async () => {
     signIn();
     const matchRequests = pagedBackend(25);
     render(<UserProvider><Home /></UserProvider>);

@@ -112,8 +112,9 @@ export default function Home() {
       );
     }
 
-  // The cursor is the last match fetched, not the last one shown: a ticked, hidden match
-  // still marks where the next page starts.
+  // The cursor is the last match fetched. The last one shown would give the same page: a match
+  // ticked since is filtered out by the server either way. The last fetched is simply the end of
+  // what the server sent.
   const handleLoadMore = () => {
     fetchMatches(matches[matches.length - 1] ?? null);
   };
