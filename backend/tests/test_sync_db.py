@@ -149,6 +149,7 @@ def test_upsert_match_statement_structure(mock_db, sample_match):
     [
         (None, "local_script"),
         ({"source": "aws.events"}, "scheduled"),
+        ({"source": "aws.scheduler"}, "scheduled"),  # the live hourly schedule
         ({"source": "manual"}, "manual"),
         ({"source": "custom_ui_button"}, "custom_ui_button"),
         ({}, "manual"),

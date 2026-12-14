@@ -372,10 +372,10 @@ A skipped match is retried by every later sync (hourly, around :50 past the hour
 `sync_data()` creates and closes its own session and translates event payloads into a source label:
 
 - no event → `local_script`
-- `source == aws.events` → `scheduled`
+- `source` `aws.events` (an EventBridge rule) or `aws.scheduler` (EventBridge Scheduler) → `scheduled`
 - another source → that source, defaulting to `manual`
 
-The live hourly schedule is EventBridge Scheduler, not an EventBridge rule, and its invocations carry `source` `aws.scheduler`, so they take the third branch and are logged as "triggered by aws.scheduler"; no EventBridge rule targets the sync worker (default event bus, us-east-2), so the `aws.events` branch isn't used in production today. When it runs: [architecture_summary.md](hosting/architecture_summary.md#dual-ingestion-triggers-automated-vs-manual).
+The live hourly schedule is EventBridge Scheduler, not an EventBridge rule: its invocations carry `source` `aws.scheduler` and are logged as "triggered by scheduled" (before this was mapped, they were logged as "triggered by aws.scheduler"). No EventBridge rule targets the sync worker (default event bus, us-east-2), so the `aws.events` case isn't used in production today. When it runs: [architecture_summary.md](hosting/architecture_summary.md#dual-ingestion-triggers-automated-vs-manual).
 
 The module’s CLI entry point refuses to run when the database URL setting contains `sqlite` (including the default), then calls `sync_data()`.
 
