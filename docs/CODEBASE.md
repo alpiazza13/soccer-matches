@@ -402,7 +402,7 @@ Passwords:
 
 Tokens:
 
-- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when it's shorter than 32 bytes, as the test command's `test-only` is; it still works.
+- `SECRET_KEY` (from `get_settings()`, §12) must be set at import time; an empty value raises `RuntimeError`. PyJWT warns (`InsecureKeyLengthWarning`) when an HS256 HMAC key is shorter than 32 bytes; test and safe-run commands use a non-secret 32-byte dummy key, and pytest treats that warning as an error to prevent regressions.
 - JWT algorithm is HS256.
 - Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 hours). There is no refresh token. After that, the frontend shows the login card on the next page load (`UserContext` checks `/users/me`) or when a match toggle, settings change, match-list fetch, sync request or account deletion gets `401`. These requests sign out only if the token that made the request is still current, so a late `401` from an earlier session cannot sign out a newer one.
 - The subject (`sub`) is the user's id as a string (`"42"`). Tokens from before #11 carried the email, so they all became invalid with it (everyone signed in once).

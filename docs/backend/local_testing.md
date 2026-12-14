@@ -50,7 +50,7 @@ docker compose exec db psql -U postgres -d matches -c "DELETE FROM login_attempt
 
 **Tests against it.** Use the usual test command with the Compose Postgres; the tests create and use their own `test_<branch>` database there, never `matches`:
 ```
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/test ../venv/bin/python -m pytest -q
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/test ../venv/bin/python -m pytest -q
 ```
 
 **One stack at a time.** The stack holds ports 5434, 8000 and 3000, the last two the same as the dev servers in §2, so only one worktree (or the main folder) runs it at a time ([working_with_agents.md](../working_with_agents.md#parallel-sessions)). Compose names each stack after its folder, so each worktree has its own containers and its own database volume, and a second one can't start:
@@ -62,7 +62,7 @@ Error response from daemon: ... Bind for 127.0.0.1:5434 failed: port is already 
 ## 1. Run the test suite
 The tests use a throwaway SQLite database and mock the football API, so they never touch Supabase or use your API token:
 ```
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/python -m pytest -q
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' ../venv/bin/python -m pytest -q
 ```
 - One file: add its path, e.g. `... -m pytest -q tests/test_user_logic.py`.
 - One test: `... -m pytest -q "tests/test_main.py::TestRootEndpoint::test_root_endpoint"`.
@@ -75,7 +75,7 @@ docker run --rm -d --name test-postgres -p 5433:5432 -e POSTGRES_PASSWORD=postgr
 ```
 then add `TEST_DATABASE_URL` to the usual command:
 ```
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres ../venv/bin/python -m pytest -q
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres ../venv/bin/python -m pytest -q
 ```
 - The first line of the output says which database ran: `test database: Postgres, database test_<branch>`. The tests never use the database named in the URL: each branch gets its own, created if missing, because every run drops all its tables (see `docs/working_with_agents.md`).
 - The host must be `localhost`, `127.0.0.1` or `postgres`; anything else (Supabase) is refused before connecting. So is a URL with a query string (`?host=…` would override the host) or a set `PGHOSTADDR`/`PGSERVICE`.
@@ -102,7 +102,7 @@ cd backend && ../venv/bin/uvicorn app.main:app --reload
 ### Check a route without your `.env`
 For routes that don't need data (`/`, `/health`, `/docs`), you can skip `backend/.env` entirely: the same three variables as the tests give the server a throwaway in-memory database and no API token, so it can't reach Supabase. Use another port if 8000 is taken:
 ```
-cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY=test-only ../venv/bin/uvicorn app.main:app --port 8001
+cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' ../venv/bin/uvicorn app.main:app --port 8001
 curl http://127.0.0.1:8001/    # in another terminal
 ```
 Routes that read the database fail here (the in-memory database has no tables), and it isn't meant for the frontend, which calls the backend at `NEXT_PUBLIC_API_URL` (port 8000 when developing locally).
@@ -114,7 +114,7 @@ docker exec test-postgres createdb -U postgres ui_check
 PYTHON_DOTENV_DISABLED=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check venv/bin/alembic upgrade head   # from the repo root
 
 # Terminal 1: backend
-cd backend && PYTHON_DOTENV_DISABLED=1 ENV=local DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check SECRET_KEY=local-only ../venv/bin/uvicorn app.main:app --port 8000
+cd backend && PYTHON_DOTENV_DISABLED=1 ENV=local DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ui_check SECRET_KEY='test-only-not-a-secret-32-bytes!' ../venv/bin/uvicorn app.main:app --port 8000
 # Terminal 2: frontend (frontend/.env.local points it at port 8000)
 cd frontend && npm run dev
 ```
