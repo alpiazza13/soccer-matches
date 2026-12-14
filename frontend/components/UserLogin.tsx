@@ -14,13 +14,6 @@ export default function UserLogin() {
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
-  const formatError = (error: unknown) => {
-      const detail = errorDetail(error);
-      return typeof detail === 'string'
-        ? detail
-        : JSON.stringify(detail);
-    };
-
   // POST /token and store the JWT. Returns an error message, or null on success.
   const signIn = async (): Promise<string | null> => {
     try {
@@ -35,7 +28,7 @@ export default function UserLogin() {
         setToken(data.access_token); // Save the JWT token
         return null;
       }
-      return formatError(error) || "Login failed";
+      return errorDetail(error) ?? "Login failed";
     } catch {
       return "Server connection failed.";
     }
@@ -82,7 +75,7 @@ const handleCreate = async (e?: React.FormEvent) => {
           setSuccess("Account created. Please sign in.");
         }
       } else {
-        setError(formatError(error) || "Could not create user.");
+        setError(errorDetail(error) ?? "Could not create user.");
       }
     } catch {
       setError("Server connection failed.");

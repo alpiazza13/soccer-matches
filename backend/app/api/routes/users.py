@@ -26,7 +26,11 @@ from app.utils.time_provider import DatetimeProvider, get_utc_clock
 router = APIRouter(tags=["users"])
 
 
-@router.post("/users", response_model=UserResponse)
+@router.post(
+    "/users",
+    response_model=UserResponse,
+    responses={400: {"model": ErrorDetail, "description": "Email already registered"}},
+)
 def create_user(user: UserCreate, db: DbSession):
     """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash."""
     existing = db.scalar(select(UserModel).where(UserModel.email == user.email))

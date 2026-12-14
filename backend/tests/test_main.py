@@ -437,3 +437,97 @@ class TestOpenAPISchemaMatchesResponses:
         # The setting is only on response schemas: OAuth2's optional form fields stay optional.
         body = self._schemas(client)["Body_login_for_access_token_token_post"]
         assert set(body["required"]) == {"username", "password"}
+
+
+class TestOpenAPIErrorBodies:
+    """Every error the API sends on purpose is {"detail": str} (#47), the 422 included (main.py's
+    validation handler), and the schema must say so: the frontend's types come from it."""
+
+    ERROR_DETAIL_REF: ClassVar[dict] = {"$ref": "#/components/schemas/ErrorDetail"}
+    # (method, path) -> the error statuses it documents.
+    EXPECTED: ClassVar[dict[tuple[str, str], set[str]]] = {
+        ("GET", "/"): set(),
+        ("GET", "/health"): set(),
+        ("POST", "/users"): {"400", "422"},
+        ("POST", "/token"): {"401", "422", "429"},
+        ("GET", "/users/me"): {"401"},
+        ("DELETE", "/users/me"): {"401"},
+        ("PUT", "/users/settings"): {"401", "422"},
+        ("GET", "/matches"): {"401", "422"},
+        ("POST", "/matches/{match_id}/status"): {"401", "404", "422"},
+        ("POST", "/api/matches/sync"): {"401"},
+        ("GET", "/api/matches/sync/status"): set(),
+    }
+
+    @staticmethod
+    def _openapi(client: TestClient) -> dict:
+        return client.get("/openapi.json").json()
+
+    def test_every_route_documents_its_errors_as_error_detail(self, client: TestClient):
+        paths = self._openapi(client)["paths"]
+        documented = {
+            (method.upper(), path) for path, operations in paths.items() for method in operations
+        }
+        assert documented == set(self.EXPECTED)  # a new route must be added here
+        for (method, path), statuses in self.EXPECTED.items():
+            responses = paths[path][method.lower()]["responses"]
+            assert set(responses) - {"200"} == statuses, (method, path)
+            for status in statuses:
+                schema = responses[status]["content"]["application/json"]["schema"]
+                assert schema == self.ERROR_DETAIL_REF, (method, path, status)
+
+    def test_fastapi_default_validation_schemas_are_gone(self, client: TestClient):
+        schemas = self._openapi(client)["components"]["schemas"]
+        assert "HTTPValidationError" not in schemas
+        assert "ValidationError" not in schemas
+        assert schemas["ErrorDetail"]["required"] == ["detail"]
+        assert schemas["ErrorDetail"]["properties"]["detail"]["type"] == "string"
+
+    def test_schema_is_built_once(self):
+        assert app.openapi() is app.openapi()
+
+    def test_real_error_responses_match_error_detail(
+        self, client_with_db, user_payload, persisted_match, session_test_user
+    ):
+        """The bodies the routes really send, for each documented status, fit ErrorDetail."""
+        schema = self._openapi(client_with_db)["components"]["schemas"]["ErrorDetail"]
+        headers = session_test_user["headers"]
+        taken = user_payload()
+        assert client_with_db.post("/users", json=taken).status_code == 200
+
+        cases = [
+            (422, client_with_db.post("/users", json=user_payload(email="not-an-email"))),
+            (422, client_with_db.post("/users", json={})),
+            (422, client_with_db.get("/matches", params={"limit": 0}, headers=headers)),
+            (422, client_with_db.put("/users/settings", json={}, headers=headers)),
+            (400, client_with_db.post("/users", json=taken)),
+            (401, client_with_db.get("/users/me")),
+            (401, client_with_db.get("/users/me", headers={"Authorization": "Bearer nope"})),
+            (404, client_with_db.post("/matches/999999/status?is_done=true", headers=headers)),
+        ]
+        for status, res in cases:
+            assert res.status_code == status, res.request.url
+            body = res.json()
+            assert set(body) == set(schema["properties"]) == set(schema["required"]), body
+            assert isinstance(body["detail"], str), body
+
+    def test_a_new_route_is_covered_without_declaring_anything(self):
+        """document_error_bodies works on any route FastAPI generates, not a list of known ones."""
+        from fastapi import Depends
+        from fastapi.security import OAuth2PasswordBearer
+
+        from app.api.openapi import ErrorBodiesFastAPI
+
+        demo = ErrorBodiesFastAPI()
+        bearer = OAuth2PasswordBearer(tokenUrl="token")
+
+        @demo.get("/search")
+        def search(q: str, token: str = Depends(bearer)):
+            return {"q": q}
+
+        schema = demo.openapi()
+        responses = schema["paths"]["/search"]["get"]["responses"]
+        assert responses["422"]["content"]["application/json"]["schema"] == self.ERROR_DETAIL_REF
+        assert responses["401"]["content"]["application/json"]["schema"] == self.ERROR_DETAIL_REF
+        assert "HTTPValidationError" not in schema["components"]["schemas"]
+        assert "ErrorDetail" in schema["components"]["schemas"]

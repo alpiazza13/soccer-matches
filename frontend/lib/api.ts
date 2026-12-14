@@ -13,10 +13,13 @@ export function authHeader(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-// The `detail` field of an error body (`{"detail": "Email already registered"}`), or undefined when
-// the body has none. The backend sends a string for every error, a 422 included (its own handler in
-// main.py), but the generated types describe only the 422, and as FastAPI's default list of errors:
-// so this is `unknown`, and callers check for a string.
-export function errorDetail(error: unknown): unknown {
-  return error && typeof error === 'object' && 'detail' in error ? error.detail : undefined;
+// The `detail` message of an error body (`{"detail": "Email already registered"}`), or undefined when
+// there isn't one. Every error the backend sends on purpose is `{ detail: string }`, a 422 included,
+// and the generated types say so (#47). It still checks at runtime: an error the schema doesn't
+// document (an unhandled 500's plain text, a gateway's HTML 502) has no string `detail`.
+export function errorDetail(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string') {
+    return error.detail;
+  }
+  return undefined;
 }

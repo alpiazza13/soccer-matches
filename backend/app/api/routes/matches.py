@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.models import Match as MatchModel
-from app.schemas import MatchSchema, UserMatchResponse
+from app.schemas import ErrorDetail, MatchSchema, UserMatchResponse
 from app.services.matches import matches_page_query
 from app.services.user_matches import set_match_done
 
@@ -40,7 +40,11 @@ def read_matches(
         raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
-@router.post("/matches/{match_id}/status", response_model=UserMatchResponse)
+@router.post(
+    "/matches/{match_id}/status",
+    response_model=UserMatchResponse,
+    responses={404: {"model": ErrorDetail, "description": "No match with this external_id"}},
+)
 def toggle_match_done(match_id: int, is_done: bool, db: DbSession, current_user: CurrentUser):
     """Mark a match as done for the current user. `match_id` is the external_id."""
     match = db.scalar(select(MatchModel).where(MatchModel.external_id == match_id))

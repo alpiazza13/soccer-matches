@@ -1,11 +1,11 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mangum import Mangum
 
+from app.api.openapi import ErrorBodiesFastAPI
 from app.api.routes import matches, sync, users
 from app.config import get_settings
 from app.logging_config import configure_logging
@@ -18,7 +18,9 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(
+# ErrorBodiesFastAPI: /openapi.json documents every error body as {"detail": str}, the 422 from
+# validation_exception_handler below included (app/api/openapi.py, #47).
+app = ErrorBodiesFastAPI(
     title="Soccer Match Tracker API",
     description="API for tracking soccer matches and highlights",
     version="1.0.0",
