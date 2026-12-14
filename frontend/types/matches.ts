@@ -9,3 +9,4 @@ export type Team = Schemas['TeamSchema'];
 export type Competition = Schemas['CompetitionSchema'];
 export type Score = Schemas['ScoreSchema'];
 export type SyncStatus = Schemas['SyncStatusResponse'];
+export type MatchSort = Schemas['MatchSort'];

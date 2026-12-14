@@ -58,8 +58,13 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
 
   return (
     <div className="flex items-center justify-between p-4 bg-white border rounded-xl shadow-sm">
-      <div className="w-36 text-sm font-bold text-blue-700">
-        {dateString} {timeString}
+      <div className="w-36">
+        <div className="text-sm font-bold text-blue-700">
+          {dateString} {timeString}
+        </div>
+        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400" title={match.competition.name}>
+          {match.competition.code}
+        </div>
       </div>
 
       <div className="flex-1 flex items-center justify-center gap-4">
