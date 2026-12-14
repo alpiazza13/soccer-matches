@@ -140,6 +140,9 @@ export interface paths {
         /**
          * Read Matches
          * @description Return matches, newest first, with the current user's `is_done` state.
+         *
+         *     For the next page, send the `utc_date` and `external_id` of the last match of the previous
+         *     one as `before_utc_date` and `before_match_id`: only older matches come back (#48).
          */
         get: operations["read_matches_matches_get"];
         put?: never;
@@ -647,7 +650,10 @@ export interface operations {
             query?: {
                 hide_done?: boolean;
                 limit?: number;
-                offset?: number;
+                /** @description With before_match_id: the utc_date of the last match already shown. */
+                before_utc_date?: string | null;
+                /** @description With before_utc_date: the external_id of the last match already shown. */
+                before_match_id?: number | null;
             };
             header?: never;
             path?: never;
