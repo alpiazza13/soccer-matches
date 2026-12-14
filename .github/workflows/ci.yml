@@ -1,11 +1,11 @@
 # Checks every pull request and every push to main (ADR-0003). No secrets: tests use throwaway
 # databases (a SQLite file, then the Postgres service below) and mock the football API; the frontend
 # tests mock the backend (MSW) and the build uses a placeholder API URL. The secrets job scans the new commits with
-# gitleaks (issue #36).
+# gitleaks (issue #36), and the compose job checks docker-compose.yml and builds its dev images (issue #51).
 # deploy-backend.yml also calls it (workflow_call) with backend_only, so the deploy runs the same
 # backend tests without a copy of this job (ADR-0006). Called that way, the checks are named
-# `test / backend` (and secrets is skipped); pull requests and pushes keep `backend`, `frontend` and `secrets`, which
-# the ruleset requires.
+# `test / backend` (and secrets and compose are skipped); pull requests and pushes keep `backend`, `frontend`,
+# `secrets` and `compose`, which the ruleset requires.
 name: CI
 
 on:
@@ -211,3 +211,26 @@ jobs:
             range="$BEFORE..$AFTER"
           fi
           sh scripts/hooks/gitleaks.sh range "$range"
+
+  # The local Docker Compose stack (issue #51): Compose must accept docker-compose.yml (backend/tests/test_compose.py
+  # checks its content, not that) and both dev images must build, or `docker compose up` breaks for every session.
+  # Pull requests and pushes only, like secrets: the deploy doesn't use these images.
+  compose:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # No stored token: the build runs pip install and npm ci.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Validates and resolves the file (YAML, anchors, depends_on, conditions). --quiet prints only errors:
+      # without it Compose prints the resolved file, interpolated values included.
+      - name: Validate docker-compose.yml
+        run: docker compose config --quiet
+
+      # backend/Dockerfile.dev (pip install -r requirements-dev.txt) and frontend/Dockerfile.dev (npm ci). Builds
+      # only: no container starts. Skipped when the validation fails.
+      - name: Build the dev images
+        run: docker compose build
