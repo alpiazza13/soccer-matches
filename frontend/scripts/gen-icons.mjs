@@ -5,7 +5,7 @@
 // Next.js turns these files into <link rel="icon"> / <link rel="apple-touch-icon"> tags.
 //
 // sharp is an optional dependency of Next.js, normally in node_modules; if it's missing:
-//   npx -p sharp@0.34 node scripts/gen-icons.mjs <source.png>
+//   npm install --no-save sharp@0.34   (changes neither package.json nor the lockfile)
 //
 // Usage, from frontend/: node scripts/gen-icons.mjs <source.png> [left top size]
 // The optional crop (in source pixels) picks the square to keep; the default fits
