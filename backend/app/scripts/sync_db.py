@@ -194,6 +194,9 @@ def perform_sync(db: Session, source: str = "scheduled") -> SyncOutcome:
             problems.append(skipped_summary(skipped, len(processed_matches)))
         if problems:
             summary = _capped(" ".join(problems))
+            # The email alert matches this line's "Skipped" / "Couldn't fetch competitions", and
+            # "Sync failed" / "Sync run failed" below: rewording one breaks the alert (#37,
+            # docs/hosting/sync_alerts.md; test_sync_db.py's SYNC_ALERT_PATTERN checks them).
             logger.warning(summary)
             update_sync_metadata(db, "matches_sync", status="PARTIAL", error=summary)
             return "PARTIAL"

@@ -69,6 +69,12 @@ Docker is an industry-standard containerization platform that encapsulates appli
 	    
 	- **Application:** Manages our automated execution schedules, triggering the background Sync Worker once an hour without human intervention (schedule `hourly-soccer-data-sync`; see Dual Ingestion Triggers below for when it fires).
 				
+- **CloudWatch Alarms and SNS**
+
+	- **What they are:** CloudWatch collects each Lambda's logs and metrics and can raise an alarm on a metric; SNS (Simple Notification Service) delivers a message to subscribers, here an email.
+
+	- **Application:** Emails the owner when an hourly sync skips matches, can't fetch a competition, fails, times out or crashes (a metric filter on the sync worker's log lines), or when the sync worker hasn't run for two hours (its `Invocations` metric). Topic `soccer-match-tracker-sync-alerts`; setup and testing in [sync_alerts.md](sync_alerts.md).
+
 - **AWS Amplify**
     
     - **What it is:** A set of purpose-built tools and features to deploy secure, scalable full-stack applications.
