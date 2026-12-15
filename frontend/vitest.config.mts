@@ -8,6 +8,8 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     // lib/api.ts reads this when it is first imported. A made-up address: MSW answers every request,
     // and any request without a handler fails the test, so nothing reaches a real server.
-    env: { NEXT_PUBLIC_API_URL: 'http://localhost:8000' },
+    // TZ: a fixed zone that isn't UTC (CI's), so the date filter's local days are really tested
+    // (#80): in New York, midnight on 6 Dec is 2026-12-06T05:00:00.000Z.
+    env: { NEXT_PUBLIC_API_URL: 'http://localhost:8000', TZ: 'America/New_York' },
   },
 });

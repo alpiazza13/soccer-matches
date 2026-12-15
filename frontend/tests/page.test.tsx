@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,21 +27,40 @@ function matchesSearch(match: Match, search: string | null): boolean {
   );
 }
 
+// The backend's list filters, as GET /matches and GET /matches/count apply them: hide_done,
+// search and the date range (#80; date_from included, date_to not).
+function filterRows(rows: Match[], query: URLSearchParams): Match[] {
+  const from = query.get('date_from');
+  const to = query.get('date_to');
+  return rows
+    .filter((m) => !(query.get('hide_done') === 'true' && m.is_done))
+    .filter((m) => matchesSearch(m, query.get('search')))
+    .filter((m) => from === null || Date.parse(m.utc_date) >= Date.parse(from))
+    .filter((m) => to === null || Date.parse(m.utc_date) < Date.parse(to));
+}
+
+// The GET /matches/count query strings, in order, since fakeBackend() or pagedBackend() last ran.
+let countRequests: string[] = [];
+
 // A backend that keeps each match's status and honours hide_done and search, as GET /matches does.
 // Returns the list of GET /matches query strings, in order.
 function fakeBackend() {
   const done = new Map(MATCHES.map((m) => [m.external_id, m.is_done]));
   const matchRequests: string[] = [];
+  countRequests = [];
   server.use(
     http.get(`${API}/matches`, ({ request }) => {
       const query = new URL(request.url).searchParams;
       matchRequests.push(query.toString());
-      const hideDone = query.get('hide_done') === 'true';
       return HttpResponse.json(
-        MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! }))
-          .filter((m) => !(hideDone && m.is_done))
-          .filter((m) => matchesSearch(m, query.get('search'))),
+        filterRows(MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! })), query),
       );
+    }),
+    http.get(`${API}/matches/count`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      countRequests.push(query.toString());
+      const rows = filterRows(MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! })), query);
+      return HttpResponse.json({ count: rows.length });
     }),
     http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
     http.post(`${API}/matches/:id/status`, ({ params, request }) => {
@@ -617,6 +636,199 @@ describe('match list page', () => {
     expect(matchRequests.filter((q) => q.includes('search=')).length).toBe(1);
   });
 
+  // The tests run in New York (vitest.config.mts), so a local day starts at 05:00Z in December.
+  it('From and To send the start of the local "From" day and of the day after "To", to the list and the count (#80)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(matchRequests).toHaveLength(2));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(matchRequests).toHaveLength(3));
+
+    const range = 'date_from=2026-12-06T05%3A00%3A00.000Z&date_to=2026-12-07T05%3A00%3A00.000Z';
+    // A first page each time: no cursor.
+    expect(matchRequests.slice(1)).toEqual([
+      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-06T05%3A00%3A00.000Z',
+      `limit=20&hide_done=false&sort=date_desc&${range}`,
+    ]);
+    await waitFor(() => expect(countRequests.at(-1)).toBe(`hide_done=false&${range}`));
+    expect(await screen.findByText('Showing 3 of 3 matches')).toBeInTheDocument();
+  });
+
+  it('a late kick-off is in its local day: 20:00 in New York on 6 Dec is 01:00Z on 7 Dec (#80)', async () => {
+    signIn();
+    const late = makeMatch({ external_id: 7, utc_date: '2026-12-07T01:00:00Z', home_team: { external_id: 71, name: 'Late Kick FC', short_name: 'Late Kick', tla: 'LAT' } });
+    const next = makeMatch({ external_id: 8, utc_date: '2026-12-07T15:00:00Z', home_team: { external_id: 81, name: 'Next Day FC', short_name: 'Next Day', tla: 'NXT' } });
+    fakeBackend();
+    server.use(
+      http.get(`${API}/matches`, ({ request }) => HttpResponse.json(filterRows([next, late], new URL(request.url).searchParams))),
+      http.get(`${API}/matches/count`, ({ request }) => HttpResponse.json({ count: filterRows([next, late], new URL(request.url).searchParams).length })),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Next Day');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-06' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-06' } });
+
+    expect(await screen.findByText('Late Kick')).toBeInTheDocument();
+    expect(screen.queryByText('Next Day')).not.toBeInTheDocument();
+    expect(await screen.findByText('Showing 1 of 1 match')).toBeInTheDocument();
+  });
+
+  it('clearing a date box drops it from the request (#80)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-05' } });
+    expect(await screen.findByText('No matches.')).toBeInTheDocument();
+    // No count line under "No matches.".
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
+
+    expect(await screen.findByText('Cedar')).toBeInTheDocument();
+    expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc');
+  });
+
+  it('a day picked after the other box\'s day moves that box along, so the range is never backwards (#80)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(matchRequests).toHaveLength(2));
+    expect(screen.getByLabelText('From')).toHaveAttribute('max', '2026-12-06');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-09' } });
+
+    expect(screen.getByLabelText('To')).toHaveValue('2026-12-09');
+    await waitFor(() => expect(matchRequests).toHaveLength(3));
+    expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-09T05%3A00%3A00.000Z&date_to=2026-12-10T05%3A00%3A00.000Z',
+    );
+
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-01' } });
+    expect(screen.getByLabelText('From')).toHaveValue('2026-12-01');
+    // Both boxes changed in one go: one request, and the test waits for it so it can't reach the
+    // next test's handlers.
+    await waitFor(() => expect(matchRequests).toHaveLength(4));
+    expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-01T05%3A00%3A00.000Z&date_to=2026-12-02T05%3A00%3A00.000Z',
+    );
+    await screen.findByText('No matches.');
+  });
+
+  it('a year still being typed (0002) sends nothing (#80)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '0002-12-06' } });
+    await delay(50);
+    expect(matchRequests).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(matchRequests).toHaveLength(2));
+  });
+
+  it('Load More keeps the dates, and the count line follows what is loaded (#80)', async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    expect(await screen.findByText('Showing 20 of 25 matches')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('date_from='));
+    await screen.findByText('Showing 20 of 25 matches');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByText('Showing 25 of 25 matches')).toBeInTheDocument();
+    expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-06T05%3A00%3A00.000Z&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+    );
+    // Load More doesn't count again: the total is the first page's.
+    expect(countRequests.filter((q) => q.includes('date_from='))).toHaveLength(1);
+  });
+
+  it('with "Hide Completed" on, ticking a match lowers the count at once (#80)', async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    expect(await screen.findByText('Showing 3 of 3 matches')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Hide Completed'));
+    expect(await screen.findByText('Showing 2 of 2 matches')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText('Mark Cedar vs Eastfield as done'));
+
+    expect(screen.getByText('Showing 1 of 1 match')).toBeInTheDocument();
+  });
+
+  it("a late count for the previous search doesn't replace the current one (#80)", async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Showing 3 of 3 matches');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get(`${API}/matches/count`, async ({ request }) => {
+      const search = new URL(request.url).searchParams.get('search');
+      if (search === 'bir') {
+        await held;
+        return HttpResponse.json({ count: 99 });
+      }
+      return HttpResponse.json({ count: search === 'cedar' ? 1 : 3 });
+    }));
+
+    const box = screen.getByLabelText('Search teams');
+    await userEvent.type(box, 'bir');
+    await screen.findByText('Birch');
+    await userEvent.clear(box);
+    await userEvent.type(box, 'cedar');
+    expect(await screen.findByText('Showing 1 of 1 match')).toBeInTheDocument();
+
+    release();
+    await delay(50);
+    expect(screen.getByText('Showing 1 of 1 match')).toBeInTheDocument();
+    expect(screen.queryByText(/of 99/)).not.toBeInTheDocument();
+  });
+
+  it('a failed count leaves the line out, and the list still loads (#80)', async () => {
+    signIn();
+    fakeBackend();
+    server.use(http.get(`${API}/matches/count`, () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })));
+    render(<UserProvider><Home /></UserProvider>);
+
+    expect(await screen.findByText('Cedar')).toBeInTheDocument();
+    await delay(50);
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
+    expect(localStorage.getItem('soccer_access_token')).toBe(TOKEN);
+  });
+
+  it('signing out clears the dates for the next sign-in (#80)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('date_from='));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
+    await screen.findByText('Login or create an account to view your matches.');
+    act(() => {
+      localStorage.setItem('soccer_access_token', TOKEN);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+
+    expect(await screen.findByText('Alder')).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc');
+  });
+
   it('signs out when deleting the account returns 401', async () => {
     signIn();
     fakeBackend();
@@ -649,15 +861,19 @@ function pagedBackend(count: number) {
   );
   const done = new Set<number>();
   const matchRequests: string[] = [];
+  countRequests = [];
   server.use(
+    http.get(`${API}/matches/count`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      countRequests.push(query.toString());
+      const rows = filterRows(matches.map((m) => ({ ...m, is_done: done.has(m.external_id) })), query);
+      return HttpResponse.json({ count: rows.length });
+    }),
     http.get(`${API}/matches`, ({ request }) => {
       const query = new URL(request.url).searchParams;
       matchRequests.push(query.toString());
       const limit = Number(query.get('limit') ?? 20);
-      let rows = matches
-        .map((m) => ({ ...m, is_done: done.has(m.external_id) }))
-        .filter((m) => !(query.get('hide_done') === 'true' && m.is_done))
-        .filter((m) => matchesSearch(m, query.get('search')));
+      let rows = filterRows(matches.map((m) => ({ ...m, is_done: done.has(m.external_id) })), query);
       const beforeDate = query.get('before_utc_date');
       const beforeId = Number(query.get('before_match_id'));
       if (beforeDate !== null) {
