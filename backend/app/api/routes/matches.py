@@ -185,15 +185,20 @@ def read_matches(
 def count_matches(db: DbSession, current_user: CurrentUser, filters: Filters):
     """How many matches `GET /matches` gives with these filters, over all its pages (#80): the
     list's "Showing 20 of 347 matches"."""
-    stmt = matches_count_query(
-        current_user.id,
-        filters.hide_done,
-        competition_id=filters.competition_id,
-        search=filters.search,
-        date_from=filters.date_from,
-        date_to=filters.date_to,
-    )
-    return MatchCountResponse(count=db.scalar(stmt) or 0)
+    try:
+        stmt = matches_count_query(
+            current_user.id,
+            filters.hide_done,
+            competition_id=filters.competition_id,
+            search=filters.search,
+            date_from=filters.date_from,
+            date_to=filters.date_to,
+        )
+        return MatchCountResponse(count=db.scalar(stmt) or 0)
+    except Exception as e:
+        # As GET /matches: logged with its traceback, and the error's text kept out of the body.
+        logger.exception("Counting matches in the database failed")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.get("/competitions", response_model=list[CompetitionSchema])

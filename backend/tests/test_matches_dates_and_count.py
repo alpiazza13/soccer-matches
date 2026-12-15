@@ -240,3 +240,25 @@ def test_utc_date_is_sent_as_utc_and_a_page_continues_from_it(
     assert [m["utc_date"] for m in page] == ["2026-03-05T15:00:00Z", "2026-03-04T15:00:00Z"]
     cursor = {"before_utc_date": page[-1]["utc_date"], "before_match_id": page[-1]["external_id"]}
     assert get_ids(client_with_db, headers, **cursor) == [3, 2, 1]
+
+
+@pytest.mark.parametrize(
+    ("route", "query_function", "message"),
+    [
+        ("/matches", "matches_page_query", "Reading matches from the database failed"),
+        ("/matches/count", "matches_count_query", "Counting matches in the database failed"),
+    ],
+)
+def test_a_database_error_is_a_logged_500_without_its_text(
+    client_with_db, session_test_user, monkeypatch, caplog, route, query_function, message
+):
+    def broken(*args, **kwargs):
+        raise RuntimeError("connection to server at 10.0.0.1 failed")
+
+    monkeypatch.setattr(f"app.api.routes.matches.{query_function}", broken)
+    res = client_with_db.get(route, headers=session_test_user["headers"])
+
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Internal server error"}
+    assert message in caplog.text
+    assert "connection to server" in caplog.text  # the traceback is logged
