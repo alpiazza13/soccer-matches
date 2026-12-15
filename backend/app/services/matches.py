@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 
 from app.models import Competition, Match, Team, UserMatch
 
@@ -17,6 +17,8 @@ def matches_page_query(
     ascending: bool = False,
     competition_id: int | None = None,
     search: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
 ) -> Select[tuple[Match, bool | None]]:
     """One page of matches, each with the user's `is_done` (None when the user has no row).
 
@@ -35,33 +37,22 @@ def matches_page_query(
     trims it; None or "" means no search. A subquery of team ids rather than a join, so the
     match rows and the index plan stay as they are.
 
+    `date_from` and `date_to` (#80, naive UTC) keep the matches with
+    `date_from <= utc_date < date_to`, either one alone too: a plain range on ix_matches_utc_date.
+
     Outer join, so matches the user never touched are kept. One row per match,
     because `user_matches` has at most one row per (user, match). Run it with
     `db.execute(...)`: each row is `(Match, is_done)`.
     """
-    stmt = select(Match, UserMatch.is_done).outerjoin(
-        UserMatch,
-        (Match.id == UserMatch.match_id) & (UserMatch.user_id == user_id),
+    stmt = _filtered(
+        select(Match, UserMatch.is_done),
+        user_id,
+        hide_done,
+        competition_id=competition_id,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
     )
-    if hide_done:
-        # Same SQL as before 2.0 style (`= false OR IS NULL`), so the query plan is unchanged.
-        stmt = stmt.where(or_(UserMatch.is_done == False, UserMatch.is_done.is_(None)))  # noqa: E712
-    if competition_id is not None:
-        stmt = stmt.where(
-            Match.competition_id
-            == select(Competition.id)
-            .where(Competition.external_id == competition_id)
-            .scalar_subquery()
-        )
-    if search:
-        team_ids = select(Team.id).where(
-            or_(
-                Team.name.icontains(search, autoescape=True),
-                Team.short_name.icontains(search, autoescape=True),
-                Team.tla.icontains(search, autoescape=True),
-            )
-        )
-        stmt = stmt.where(or_(Match.home_team_id.in_(team_ids), Match.away_team_id.in_(team_ids)))
     if cursor is not None:
         cursor_date, cursor_id = cursor
         # The date comparison first, as a plain range the planner reads from ix_matches_utc_date;
@@ -91,3 +82,67 @@ def matches_page_query(
     # SQLAlchemy types the column as `bool` (it's NOT NULL in user_matches); the outer join
     # makes it None for matches without a row, which the declared return type says.
     return cast(Select[tuple[Match, bool | None]], page)
+
+
+def matches_count_query(
+    user_id: int,
+    hide_done: bool,
+    *,
+    competition_id: int | None = None,
+    search: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> Select[tuple[int]]:
+    """How many matches `matches_page_query` would return over all its pages, with the same
+    filters (#80): `GET /matches/count`. Run it with `db.scalar(...)`."""
+    return _filtered(
+        select(func.count(Match.id)),
+        user_id,
+        hide_done,
+        competition_id=competition_id,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
+def _filtered[T: tuple](
+    stmt: Select[T],
+    user_id: int,
+    hide_done: bool,
+    *,
+    competition_id: int | None,
+    search: str | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+) -> Select[T]:
+    """`stmt` from `matches` outer-joined to the user's `user_matches` rows, with the list's
+    filters, shared by the page and the count so the two always agree."""
+    stmt = stmt.select_from(Match).outerjoin(
+        UserMatch,
+        (Match.id == UserMatch.match_id) & (UserMatch.user_id == user_id),
+    )
+    if hide_done:
+        # Same SQL as before 2.0 style (`= false OR IS NULL`), so the query plan is unchanged.
+        stmt = stmt.where(or_(UserMatch.is_done == False, UserMatch.is_done.is_(None)))  # noqa: E712
+    if competition_id is not None:
+        stmt = stmt.where(
+            Match.competition_id
+            == select(Competition.id)
+            .where(Competition.external_id == competition_id)
+            .scalar_subquery()
+        )
+    if search:
+        team_ids = select(Team.id).where(
+            or_(
+                Team.name.icontains(search, autoescape=True),
+                Team.short_name.icontains(search, autoescape=True),
+                Team.tla.icontains(search, autoescape=True),
+            )
+        )
+        stmt = stmt.where(or_(Match.home_team_id.in_(team_ids), Match.away_team_id.in_(team_ids)))
+    if date_from is not None:
+        stmt = stmt.where(Match.utc_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Match.utc_date < date_to)
+    return stmt

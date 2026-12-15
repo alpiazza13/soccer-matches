@@ -57,8 +57,11 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
   }
 
   return (
-    <div className="flex items-center justify-between p-4 bg-white border rounded-xl shadow-sm">
-      <div className="w-36">
+    // On a phone (below 640px) the card is two rows, date and status first, then the teams across
+    // the full width; with fixed-width side columns it was ~520px wide and the page scrolled
+    // sideways onto white. From 640px it is one row, as before.
+    <div className="flex flex-wrap items-center justify-between gap-y-2 p-4 bg-white border rounded-xl shadow-sm sm:flex-nowrap">
+      <div className="sm:w-36">
         <div className="text-sm font-bold text-blue-700">
           {dateString} {timeString}
         </div>
@@ -67,14 +70,14 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
         </div>
       </div>
 
-      <div className="flex-1 flex items-center justify-center gap-4">
+      <div className="order-last basis-full flex items-center justify-center gap-4 sm:order-none sm:flex-1">
         <span className="flex-1 text-right">{home}</span>
 
         <div 
           className="relative group cursor-pointer"
           onClick={() => hideScores && setShowScoreLocally(!showScoreLocally)}
         >
-          <span className={`font-mono bg-slate-100 px-2 rounded transition-all duration-300 ${
+          <span className={`whitespace-nowrap font-mono bg-slate-100 px-2 rounded transition-all duration-300 ${
             (hideScores || isLoadingSettings) && !showScoreLocally ? 'blur-md select-none' : ''
           }`}>
             {match.score?.fullTime?.home ?? 0} - {match.score?.fullTime?.away ?? 0}
@@ -90,7 +93,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
         <span className="flex-1 text-left">{away}</span>
       </div>
 
-      <div className="w-32 flex items-center justify-end gap-3">
+      <div className="flex items-center justify-end gap-3 sm:w-32">
         <span className="text-xs text-slate-400 uppercase">{match.status}</span>
         <input 
           type="checkbox" 

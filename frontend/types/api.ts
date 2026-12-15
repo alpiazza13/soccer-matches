@@ -154,6 +154,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/matches/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Matches
+         * @description How many matches `GET /matches` gives with these filters, over all its pages (#80): the
+         *     list's "Showing 20 of 347 matches".
+         */
+        get: operations["count_matches_matches_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competitions": {
         parameters: {
             query?: never;
@@ -286,6 +307,14 @@ export interface components {
         ErrorDetail: {
             /** Detail */
             detail: string;
+        };
+        /**
+         * MatchCountResponse
+         * @description Result of `GET /matches/count` (#80): how many matches the list's filters give.
+         */
+        MatchCountResponse: {
+            /** Count */
+            count: number;
         };
         /**
          * MatchSchema
@@ -676,14 +705,9 @@ export interface operations {
     read_matches_matches_get: {
         parameters: {
             query?: {
-                hide_done?: boolean;
                 limit?: number;
                 /** @description date_desc: newest first; date_asc: oldest first. */
                 sort?: components["schemas"]["MatchSort"];
-                /** @description Only this competition's matches (its external_id). */
-                competition_id?: number | null;
-                /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
-                search?: string | null;
                 /** @description date_desc only, with before_match_id: the utc_date of the last match of the previous page. */
                 before_utc_date?: string | null;
                 /** @description date_desc only, with before_utc_date: the external_id of the last match of the previous page. */
@@ -692,6 +716,15 @@ export interface operations {
                 after_utc_date?: string | null;
                 /** @description date_asc only, with after_utc_date: the external_id of the last match of the previous page. */
                 after_match_id?: number | null;
+                hide_done?: boolean;
+                /** @description Only this competition's matches (its external_id). */
+                competition_id?: number | null;
+                /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
+                search?: string | null;
+                /** @description Only matches kicking off at or after this time. Without a time zone it is UTC; the frontend sends the start of the local day. */
+                date_from?: string | null;
+                /** @description Only matches kicking off before this time (not at it). Without a time zone it is UTC; the frontend sends the start of the day after the local 'To' day. */
+                date_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -706,6 +739,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchSchema"][];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    count_matches_matches_count_get: {
+        parameters: {
+            query?: {
+                hide_done?: boolean;
+                /** @description Only this competition's matches (its external_id). */
+                competition_id?: number | null;
+                /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
+                search?: string | null;
+                /** @description Only matches kicking off at or after this time. Without a time zone it is UTC; the frontend sends the start of the local day. */
+                date_from?: string | null;
+                /** @description Only matches kicking off before this time (not at it). Without a time zone it is UTC; the frontend sends the start of the day after the local 'To' day. */
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchCountResponse"];
                 };
             };
             /** @description Missing, invalid or expired bearer token */

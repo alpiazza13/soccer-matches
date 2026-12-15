@@ -11,6 +11,25 @@ import { Competition, Match, MatchSort, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
 
+// The start of a local calendar day ('YYYY-MM-DD', as a date box gives it), plus `addDays`, as
+// a UTC instant for date_from/date_to (#80). Local, not UTC, because the cards show local dates:
+// in New York, a 20:00 kick-off on 6 Dec is 01:00Z on 7 Dec, and "To 6 Dec" must include it.
+// setFullYear, because `new Date(y, …)` reads a year below 100 as 1900 + y.
+function localDayStart(day: string, addDays = 0): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const start = new Date(0);
+  start.setFullYear(year, month - 1, date + addDays);
+  start.setHours(0, 0, 0, 0);
+  return start.toISOString();
+}
+
+// A date box's value is used only once it is a whole date from 1900 to 9998: typing a year digit
+// by digit passes through 0002, 0020 and 0202, and each would otherwise send a request; and the
+// day after a "To" in 9999 would be year 10000, which the backend can't read.
+function usableDay(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= '1900' && day < '9999' ? day : '';
+}
+
 export default function Home() {
   const { token, logout, signOutIfCurrent, hideScores, setHideScores, email } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
@@ -38,12 +57,21 @@ export default function Home() {
   // set SEARCH_DELAY_MS after typing stops, so a word typed sends one GET /matches (#74).
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
+  // The "From" and "To" date boxes ('YYYY-MM-DD' or ''), both days included (#80).
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const fromDay = usableDay(dateFrom);
+  const toDay = usableDay(dateTo);
+  // GET /matches/count for the current filters, or null while it loads and if it fails (#80).
+  const [total, setTotal] = useState<number | null>(null);
   const LIMIT = 20;
   const SEARCH_DELAY_MS = 300;
   // Numbers each GET /matches; only the latest one may change the list. Changing the sort or the
   // competition while a request is out (a first page or a Load More) would otherwise let the
   // older answer land last: the wrong competition, or the other order appended to page 1.
   const latestRequest = useRef(0);
+  // The same for GET /matches/count, apart: a Load More must not make the count's answer stale.
+  const latestCount = useRef(0);
 
   // `after` is the last match already fetched (null for the first page): the backend returns
   // only the ones after it in the current order, older ones newest first (before_*) and newer
@@ -66,12 +94,33 @@ export default function Home() {
       : sort === 'date_asc'
         ? { after_utc_date: after.utc_date, after_match_id: after.external_id }
         : { before_utc_date: after.utc_date, before_match_id: after.external_id };
-    const competition = competitionId === null ? {} : { competition_id: competitionId };
-    const searchQuery = search === '' ? {} : { search };
+    // The filters GET /matches and GET /matches/count share, besides hide_done.
+    const filters = {
+      ...(competitionId === null ? {} : { competition_id: competitionId }),
+      ...(search === '' ? {} : { search }),
+      ...(fromDay === '' ? {} : { date_from: localDayStart(fromDay) }),
+      // The start of the day after "To", so the whole "To" day is in (date_to is excluded).
+      ...(toDay === '' ? {} : { date_to: localDayStart(toDay, 1) }),
+    };
+    if (!after) {
+      // The total, alongside the first page. Any failure (a 401 included: the list handles that,
+      // or a backend from before #80 answering 404) just leaves the line out.
+      const countRequest = ++latestCount.current;
+      setTotal(null);
+      api.GET('/matches/count', { params: { query: { hide_done: hideDone, ...filters } }, headers: authHeader(token) })
+        .then(({ data, response }) => {
+          if (countRequest === latestCount.current) setTotal(response.ok && data ? data.count : null);
+        })
+        .catch((error) => {
+          console.error("Failed to count matches:", error);
+          if (countRequest === latestCount.current) setTotal(null);
+        });
+    }
     try {
       const { data: newData, error, response } = await api.GET('/matches', {
         params: {
-          query: { limit: LIMIT, hide_done: hideDone, sort, ...competition, ...searchQuery, ...cursor },
+          // hide_done and sort first, in the order they were always sent.
+          query: { limit: LIMIT, hide_done: hideDone, sort, ...filters, ...cursor },
         },
         headers: authHeader(token),
       });
@@ -113,11 +162,14 @@ export default function Home() {
         setIsMatchesLoading(false);
       }
     }
-  }, [token, hideDone, sort, competitionId, search, signOutIfCurrent]);
+  }, [token, hideDone, sort, competitionId, search, fromDay, toDay, signOutIfCurrent]);
 
   // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
   // for later requests): hide them here so they disappear at once.
   const visibleMatches = hideDone ? matches.filter(match => !match.is_done) : matches;
+  // The server counted before those ticks: with "Hide Completed" on, each one is one fewer.
+  const shownTotal =
+    total === null ? null : Math.max(0, total - (hideDone ? matches.length - visibleMatches.length : 0));
 
   const toggleMatchLocal = (matchId: number, isDone: boolean) => {
       setMatches(prev => 
@@ -167,6 +219,9 @@ export default function Home() {
       setSearchText('');
       setSearch('');
       setLoadedSearch(null);
+      setDateFrom('');
+      setDateTo('');
+      setTotal(null);
     }
   }, [token]);
 
@@ -268,7 +323,9 @@ export default function Home() {
             )}
           </div>
           
-          <div className="flex items-center gap-6">
+          {/* Wraps on a narrow window: on a phone the five controls are wider than the screen, and the
+              page scrolled sideways onto white. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
 
             <div className="flex items-center gap-2">
               <input
@@ -322,8 +379,11 @@ export default function Home() {
         </div>
 
         <div className="max-w-4xl mx-auto">
-        <div className="flex flex-wrap items-center gap-6 mb-6">
-          <div className="flex items-center gap-2">
+        {/* Each label sits above its control, so the five filters fit on one line in the 896px
+            column (beside them they needed about 1066px); the search box takes the rest of the
+            line. On a narrow window they still wrap. */}
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3 mb-6">
+          <div className="flex flex-col gap-1">
             <label htmlFor="sort" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Sort
             </label>
@@ -338,7 +398,7 @@ export default function Home() {
           </div>
 
           {competitions && competitions.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-1">
               <label htmlFor="competition" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                 Competition
               </label>
@@ -355,7 +415,45 @@ export default function Home() {
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          {/* A day picked after the other box's day moves that one along, so the range is never
+              backwards (the backend would answer 422). min/max stop most such picks anyway. */}
+          <div className="flex flex-col gap-1">
+            <label htmlFor="dateFrom" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+              From
+            </label>
+            <input
+              id="dateFrom"
+              type="date"
+              value={dateFrom}
+              max={toDay || undefined}
+              onChange={(e) => {
+                const day = e.target.value;
+                setDateFrom(day);
+                if (usableDay(day) && toDay && usableDay(day) > toDay) setDateTo(day);
+              }}
+              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="dateTo" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+              To
+            </label>
+            <input
+              id="dateTo"
+              type="date"
+              value={dateTo}
+              min={fromDay || undefined}
+              onChange={(e) => {
+                const day = e.target.value;
+                setDateTo(day);
+                if (usableDay(day) && fromDay && usableDay(day) < fromDay) setDateFrom(day);
+              }}
+              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+            />
+          </div>
+
+          <div className="flex min-w-40 flex-1 flex-col gap-1">
             <label htmlFor="search" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Search teams
             </label>
@@ -366,10 +464,18 @@ export default function Home() {
               maxLength={50}
               placeholder="e.g. Chelsea"
               onChange={(e) => setSearchText(e.target.value)}
-              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+              className="w-full text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
             />
           </div>
         </div>
+
+        {/* loadedSearch is null while a first page loads: the old list's length mustn't show over
+            the new filters' total ("Showing 20 of 3") if the count answers first. */}
+        {shownTotal !== null && loadedSearch !== null && matches.length > 0 && (
+          <p className="mb-3 text-xs font-medium text-slate-600">
+            Showing {visibleMatches.length} of {shownTotal} {shownTotal === 1 ? 'match' : 'matches'}
+          </p>
+        )}
 
         <div className="grid gap-3 mb-8">
           {isMatchesLoading && visibleMatches.length === 0 ? (

@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  /* The app's light blue (Tailwind's sky-200), not white: the body shows it where the page's own
+     background doesn't reach, e.g. a phone's overscroll bounce. Set here, not as a bg-* class on
+     <body>: this unlayered body rule would beat any Tailwind utility. */
+  --background: var(--color-sky-200);
   --foreground: #171717;
 }
 

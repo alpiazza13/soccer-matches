@@ -27,6 +27,20 @@ describe('MatchCard', () => {
     expect(screen.queryByText('EXL')).not.toBeInTheDocument();
   });
 
+  // The tests run in New York (vitest.config.mts). The API sends utc_date with Z (#80); before,
+  // it had none, and the card showed 15:00 UTC as 3:00 PM local.
+  it('shows the kick-off in local time: 15:00Z on 6 Dec is 10:00 AM, and 01:00Z on 7 Dec is 6 Dec, in New York', () => {
+    render(
+      <UserProvider>
+        <MatchCard match={makeMatch({ external_id: 1, utc_date: '2026-12-06T15:00:00Z' })} onToggle={vi.fn()} />
+        <MatchCard match={makeMatch({ external_id: 2, utc_date: '2026-12-07T01:00:00Z' })} onToggle={vi.fn()} />
+      </UserProvider>,
+    );
+
+    expect(screen.getByText(/12\/6\/2026.*10:00\sAM/)).toBeInTheDocument();
+    expect(screen.getByText(/12\/6\/2026.*8:00\sPM/)).toBeInTheDocument();
+  });
+
   it('ticks the box before the server answers, and posts the new status by external_id', async () => {
     let requested: URL | undefined;
     let respond!: () => void;
