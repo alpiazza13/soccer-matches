@@ -13,6 +13,13 @@ export default function Home() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
+  // Whether the last page fetched was a full one (LIMIT matches), so there may be more. Load More
+  // depends on this and on `matches`, not on `visibleMatches`: ticking every loaded match with
+  // "Hide Completed" on empties the visible list, and the older matches must stay reachable (#67).
+  // A total that is a multiple of LIMIT costs one extra press, which returns [] and hides it.
+  const [hasMore, setHasMore] = useState(false);
+  // Set when a Load More fails: the list fetched so far stays, and pressing again retries (#67).
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [sort, setSort] = useState<MatchSort>('date_desc');
@@ -36,6 +43,7 @@ export default function Home() {
     const request = ++latestRequest.current;
     const isLatest = () => request === latestRequest.current;
     setIsMatchesLoading(true);
+    setLoadMoreError(null);
     if (after) {
       setIsLoadingMore(true);
     }
@@ -62,6 +70,8 @@ export default function Home() {
 
       if (!isLatest()) return;
       const normalizedData = Array.isArray(newData) ? newData : [];
+      // Counted before de-duplication: a full page from the server means there may be more.
+      setHasMore(normalizedData.length === LIMIT);
 
       setMatches(prev => {
         if (!after) return normalizedData;
@@ -71,7 +81,14 @@ export default function Home() {
       });
     } catch (error) {
       console.error("Failed to fetch matches:", error);
-      if (isLatest()) setMatches([]);
+      if (!isLatest()) return;
+      if (after) {
+        // A failed Load More keeps what is shown; only a failed first page clears the list.
+        setLoadMoreError("Couldn't load more matches. Try again.");
+      } else {
+        setMatches([]);
+        setHasMore(false);
+      }
     } finally {
       if (isLatest()) {
         setIsLoadingMore(false);
@@ -310,8 +327,8 @@ export default function Home() {
           )}
         </div>
 
-      {visibleMatches.length > 0 && (
-        <div className="flex justify-center pb-12">
+      {hasMore && matches.length > 0 && (
+        <div className="flex flex-col items-center gap-3 pb-12">
           <button
             onClick={handleLoadMore}
             disabled={isLoadingMore}
@@ -319,6 +336,11 @@ export default function Home() {
           >
             {isLoadingMore ? 'Loading...' : 'Load More'}
           </button>
+          {loadMoreError && (
+            <p role="alert" className="text-sm font-medium text-red-600">
+              {loadMoreError}
+            </p>
+          )}
         </div>
       )}
 
