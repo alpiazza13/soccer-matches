@@ -85,12 +85,9 @@ def save_icon(db: Session, user_id: int, png: bytes, now: datetime) -> None:
     db.commit()
 
 
-def read_icon(db: Session, user_id: int) -> tuple[bytes, datetime] | None:
-    """The user's PNG and when it was uploaded, or `None` if they have none."""
-    row = db.execute(
-        select(UserIcon.png, UserIcon.updated_at).where(UserIcon.user_id == user_id)
-    ).first()
-    return (row.png, row.updated_at) if row else None
+def read_icon(db: Session, user_id: int) -> bytes | None:
+    """The user's PNG, or `None` if they have none."""
+    return db.scalar(select(UserIcon.png).where(UserIcon.user_id == user_id))
 
 
 def delete_icon(db: Session, user_id: int) -> None:

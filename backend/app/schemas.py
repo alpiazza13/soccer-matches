@@ -109,9 +109,10 @@ class UserResponse(BaseModel):
 class IconUpload(BaseModel):
     """Body of `PUT /users/me/icon`: the cropped icon as a PNG data URL.
 
-    The size and format checks are in app/services/user_icons.py; `max_length`
-    only stops a huge body before it is decoded (a body up to it but over the
-    icon limit gets 413 there)."""
+    The size and format checks are in app/services/user_icons.py (over 100 KB
+    gets 413 there). `max_length` only spares decoding a huge string: the JSON
+    body is already read by then, and what bounds its size (and memory) is
+    Lambda's 6 MB request payload limit."""
 
     data_url: str = Field(
         max_length=1_000_000,
@@ -123,7 +124,6 @@ class IconResponse(BaseModel):
     """Result of `GET /users/me/icon`: the user's icon, ready for an `<img src>` or a tab icon."""
 
     data_url: str
-    updated_at: datetime
 
 
 class MatchCountResponse(BaseModel):

@@ -70,9 +70,7 @@ def test_upload_then_read_returns_the_same_image(client_with_db, make_user, fixe
 
     res = client_with_db.get("/users/me/icon", headers=headers)
     assert res.status_code == 200
-    body = res.json()
-    assert body["data_url"] == url
-    assert datetime.fromisoformat(body["updated_at"]).replace(tzinfo=UTC) == T1
+    assert res.json() == {"data_url": url}
     assert client_with_db.get("/users/me", headers=headers).json()["has_custom_icon"] is True
 
 
@@ -87,10 +85,11 @@ def test_second_upload_replaces_the_first(client_with_db, db_session, make_user,
     res = client_with_db.put("/users/me/icon", json={"data_url": second}, headers=headers)
     assert res.status_code == 200
 
-    body = client_with_db.get("/users/me/icon", headers=headers).json()
-    assert body["data_url"] == second
-    assert datetime.fromisoformat(body["updated_at"]).replace(tzinfo=UTC) == T2
+    assert client_with_db.get("/users/me/icon", headers=headers).json() == {"data_url": second}
     assert icon_rows(db_session) == 1
+    # The row records when the icon last changed.
+    stored = db_session.scalar(select(UserIcon.updated_at))
+    assert stored.replace(tzinfo=UTC) == T2  # SQLite returns it without a time zone
 
 
 def test_users_see_only_their_own_icon(client_with_db, make_user):

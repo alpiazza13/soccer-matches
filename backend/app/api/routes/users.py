@@ -197,11 +197,10 @@ def upload_icon(
 )
 def read_icon(db: DbSession, current_user: CurrentUser):
     """The current user's icon as a PNG data URL, or 404 if they haven't uploaded one."""
-    icon = user_icons.read_icon(db, current_user.id)
-    if icon is None:
+    png = user_icons.read_icon(db, current_user.id)
+    if png is None:
         raise HTTPException(status_code=404, detail="No icon uploaded")
-    png, updated_at = icon
-    return IconResponse(data_url=user_icons.encode_png_data_url(png), updated_at=updated_at)
+    return IconResponse(data_url=user_icons.encode_png_data_url(png))
 
 
 @router.delete("/users/me/icon", response_model=UserResponse)
