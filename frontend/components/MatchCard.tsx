@@ -62,8 +62,8 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
         <div className="text-sm font-bold text-blue-700">
           {dateString} {timeString}
         </div>
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400" title={match.competition.name}>
-          {match.competition.code}
+        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          {match.competition.name}
         </div>
       </div>
 
