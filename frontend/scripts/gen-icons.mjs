@@ -13,7 +13,7 @@
 import { writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 
-const [source, left = '190', top = '140', size = '620'] = process.argv.slice(2);
+const [source, left = '160', top = '155', size = '680'] = process.argv.slice(2);
 if (!source) {
   console.error('Usage: node scripts/gen-icons.mjs <source.png> [left top size]');
   process.exit(1);
