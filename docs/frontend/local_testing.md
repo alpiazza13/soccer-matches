@@ -30,11 +30,22 @@ The client that uses these types is `frontend/lib/api.ts` (CODEBASE §9, "API cl
 
 ## Changing the app icon
 
-The tab icon is three files in `frontend/app/`: `favicon.ico` (16, 32 and 48 px), `icon.png` (192 px) and `apple-icon.png` (180 px, for an iPhone home screen), all built from one picture (#77). To change it, from `frontend/`:
+The app icon is three files in `frontend/app/`, all built from one picture (#77): `favicon.ico` (16, 32 and 48 px) and `icon.png` (192 px) for the browser tab, and `apple-icon.png` (180 px) for an iPhone home screen. The two big heads on either side of the page header are `icon.png` too, so they change with it. The tab title is `metadata.title` in `app/layout.tsx`.
 
-```sh
-node scripts/gen-icons.mjs ~/Downloads/new-picture.png              # default crop
-node scripts/gen-icons.mjs ~/Downloads/new-picture.png 160 155 680  # left, top, size of the square to keep
-```
+It's a code change like any other: make it on a branch in a worktree, and it goes live when the PR is merged (Amplify).
 
-It uses `sharp`, an optional dependency of Next.js that `npm ci` normally installs, so it needs no new package (if the import fails, run `npm install --no-save sharp@0.34` first; it changes neither `package.json` nor the lockfile). It prints `Wrote app/favicon.ico, app/icon.png and app/apple-icon.png`. The default crop fits the 1000×1214 headshot used now (its background is transparent: the square runs from just above the hair to just below the chin); for another picture, pass the square around the part to keep. `favicon.ico` and `icon.png` are cut to a circle, and `apple-icon.png` stays square on white (iOS fills transparency with black). Open `app/icon.png` to check the crop, then `npm run dev` and look at the tab (browsers cache icons: a hard refresh, or a new private window, shows the new one). The tab title is `metadata.title` in `app/layout.tsx`.
+1. Pick the picture. A head cut out on a transparent background (like the current one) works best; the script cuts `favicon.ico` and `icon.png` to a circle, and puts `apple-icon.png` on white (iOS fills transparency with black).
+2. From `frontend/`, build the icons from the square of the picture to keep, given as its left edge, top edge and size, in the picture's own pixels:
+
+   ```sh
+   node scripts/gen-icons.mjs ~/Downloads/new-picture.png 160 155 680   # left, top, size
+   ```
+
+   It prints `Wrote app/favicon.ico, app/icon.png and app/apple-icon.png`. With no numbers it uses `160 155 680`, which fits the current 1000×1214 headshot.
+3. Open `app/icon.png` and check the crop. For a head, the square should run from just above the hair to just below the chin, centred on the face: if the chin is cut off, raise the size (or lower the top); if there's space above the hair, lower the top or the size; if the face is off-centre, move the left edge. Re-run step 2 until it looks right. To find a starting point, open the picture in Preview and use Tools → Show Inspector for its size in pixels, then estimate where the hair and chin are.
+4. `npm run dev`, then look at the tab and the header in a new private window (browsers cache icons hard; a hard refresh may not be enough).
+5. Commit the three files in `app/` (and nothing else: the script doesn't change any other file).
+
+The script uses `sharp`, an optional dependency of Next.js that `npm ci` normally installs, so it needs no new package. If the import fails, run `npm install --no-save sharp@0.34` first; it changes neither `package.json` nor the lockfile.
+
+An agent session can do steps 2–3 for you: it can measure the picture and show crops side by side to choose from.
