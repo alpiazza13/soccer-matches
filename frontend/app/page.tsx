@@ -6,6 +6,7 @@ import appIcon from './icon.png';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
+import Select from '../components/Select';
 import { Competition, Match, MatchSort, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
@@ -300,15 +301,14 @@ export default function Home() {
             <label htmlFor="sort" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
               Sort
             </label>
-            <select
+            <Select
               id="sort"
               value={sort}
               onChange={(e) => setSort(e.target.value as MatchSort)}
-              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
             >
               <option value="date_desc">Newest first</option>
               <option value="date_asc">Oldest first</option>
-            </select>
+            </Select>
           </div>
 
           {competitions && competitions.length > 0 && (
@@ -316,17 +316,16 @@ export default function Home() {
               <label htmlFor="competition" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                 Competition
               </label>
-              <select
+              <Select
                 id="competition"
                 value={competitionId ?? ''}
                 onChange={(e) => setCompetitionId(e.target.value === '' ? null : Number(e.target.value))}
-                className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
-              >
+                >
                 <option value="">All competitions</option>
                 {competitions.map((c) => (
                   <option key={c.external_id} value={c.external_id}>{c.name}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
         </div>
