@@ -78,6 +78,26 @@ describe('tab icon', () => {
     expect(document.head.querySelectorAll('link[rel="icon"]')).toHaveLength(1);
   });
 
+  it("adds the user's icon after the layout's own link, so the browser uses it", async () => {
+    // What the root layout's metadata.icons puts in every page's HTML.
+    const layoutLink = document.createElement('link');
+    layoutLink.rel = 'icon';
+    layoutLink.setAttribute('href', NO_ICON);
+    document.head.appendChild(layoutLink);
+    signIn({ icon: ICON_URL });
+    renderControls();
+
+    const links = () => [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')];
+    await waitFor(() => expect(links().at(-1)).toHaveAttribute('href', ICON_URL));
+    expect(links()).toHaveLength(2);
+    expect(links()[0]).toBe(layoutLink);
+
+    localStorage.removeItem('soccer_access_token');
+    window.dispatchEvent(new StorageEvent('storage'));
+    await waitFor(() => expect(links().at(-1)).toHaveAttribute('href', NO_ICON));
+    expect(layoutLink).toHaveAttribute('href', NO_ICON);
+  });
+
   it('leaves the tab without an icon, and never asks for one, when the user has none', async () => {
     let asked = false;
     signIn();
