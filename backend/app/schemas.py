@@ -96,6 +96,12 @@ class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MatchCountResponse(BaseModel):
+    """Result of `GET /matches/count` (#80): how many matches the list's filters give."""
+
+    count: int
+
+
 class UserMatchResponse(BaseModel):
     user_id: int
     match_id: int

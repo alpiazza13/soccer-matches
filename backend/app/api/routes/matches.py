@@ -2,9 +2,11 @@
 completion toggle."""
 
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
@@ -13,11 +15,12 @@ from app.models import Match as MatchModel
 from app.schemas import (
     CompetitionSchema,
     ErrorDetail,
+    MatchCountResponse,
     MatchSchema,
     MatchSort,
     UserMatchResponse,
 )
-from app.services.matches import matches_page_query
+from app.services.matches import matches_count_query, matches_page_query
 from app.services.user_matches import set_match_done
 
 logger = logging.getLogger(__name__)
@@ -46,15 +49,20 @@ def _cursor(
     return (_naive_utc(utc_date), match_id)
 
 
-@router.get("/matches", response_model=list[MatchSchema])
-def read_matches(
-    db: DbSession,
-    current_user: CurrentUser,
+@dataclass(frozen=True)
+class MatchFilters:
+    """The filters `GET /matches` and `GET /matches/count` share, checked and normalized:
+    `search` trimmed (None when empty), dates as naive UTC."""
+
+    hide_done: bool
+    competition_id: int | None
+    search: str | None
+    date_from: datetime | None
+    date_to: datetime | None
+
+
+def match_filters(
     hide_done: bool = False,
-    limit: int = Query(20, ge=1, le=100),
-    sort: MatchSort = Query(
-        MatchSort.DATE_DESC, description="date_desc: newest first; date_asc: oldest first."
-    ),
     competition_id: int | None = Query(
         None, description="Only this competition's matches (its external_id)."
     ),
@@ -63,6 +71,48 @@ def read_matches(
         max_length=50,
         description="Only matches whose home or away team's name, short name or three-letter "
         "code contains this text, ignoring case. Trimmed; empty means no search.",
+    ),
+    date_from: datetime | None = Query(
+        None,
+        description="Only matches kicking off at or after this time. Without a time zone it is "
+        "UTC; the frontend sends the start of the local day.",
+    ),
+    date_to: datetime | None = Query(
+        None,
+        description="Only matches kicking off before this time (not at it). Without a time zone "
+        "it is UTC; the frontend sends the start of the day after the local 'To' day.",
+    ),
+) -> MatchFilters:
+    if search is not None and "\x00" in search:
+        # Postgres's driver refuses a NUL in a string, which would be a 500; SQLite accepts it.
+        raise HTTPException(status_code=422, detail="Invalid search: must not contain NUL")
+    start = None if date_from is None else _naive_utc(date_from)
+    end = None if date_to is None else _naive_utc(date_to)
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid date range: date_from must be before date_to",
+        )
+    return MatchFilters(
+        hide_done=hide_done,
+        competition_id=competition_id,
+        search=(search or "").strip() or None,
+        date_from=start,
+        date_to=end,
+    )
+
+
+Filters = Annotated[MatchFilters, Depends(match_filters)]
+
+
+@router.get("/matches", response_model=list[MatchSchema])
+def read_matches(
+    db: DbSession,
+    current_user: CurrentUser,
+    filters: Filters,
+    limit: int = Query(20, ge=1, le=100),
+    sort: MatchSort = Query(
+        MatchSort.DATE_DESC, description="date_desc: newest first; date_asc: oldest first."
     ),
     before_utc_date: datetime | None = Query(
         None,
@@ -99,18 +149,17 @@ def read_matches(
             status_code=422,
             detail="Invalid cursor: use before_* with sort=date_desc, after_* with sort=date_asc",
         )
-    if search is not None and "\x00" in search:
-        # Postgres's driver refuses a NUL in a string, which would be a 500; SQLite accepts it.
-        raise HTTPException(status_code=422, detail="Invalid search: must not contain NUL")
     try:
         stmt = matches_page_query(
             current_user.id,
-            hide_done,
+            filters.hide_done,
             limit,
             after if ascending else before,
             ascending=ascending,
-            competition_id=competition_id,
-            search=(search or "").strip() or None,
+            competition_id=filters.competition_id,
+            search=filters.search,
+            date_from=filters.date_from,
+            date_to=filters.date_to,
         )
 
         results = []
@@ -123,6 +172,21 @@ def read_matches(
     except Exception as e:
         logger.exception("Reading matches from the database failed")
         raise HTTPException(status_code=500, detail="Internal server error") from e
+
+
+@router.get("/matches/count", response_model=MatchCountResponse)
+def count_matches(db: DbSession, current_user: CurrentUser, filters: Filters):
+    """How many matches `GET /matches` gives with these filters, over all its pages (#80): the
+    list's "Showing 20 of 347 matches"."""
+    stmt = matches_count_query(
+        current_user.id,
+        filters.hide_done,
+        competition_id=filters.competition_id,
+        search=filters.search,
+        date_from=filters.date_from,
+        date_to=filters.date_to,
+    )
+    return MatchCountResponse(count=db.scalar(stmt) or 0)
 
 
 @router.get("/competitions", response_model=list[CompetitionSchema])
