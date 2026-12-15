@@ -682,6 +682,8 @@ export interface operations {
                 sort?: components["schemas"]["MatchSort"];
                 /** @description Only this competition's matches (its external_id). */
                 competition_id?: number | null;
+                /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
+                search?: string | null;
                 /** @description date_desc only, with before_match_id: the utc_date of the last match of the previous page. */
                 before_utc_date?: string | null;
                 /** @description date_desc only, with before_utc_date: the external_id of the last match of the previous page. */

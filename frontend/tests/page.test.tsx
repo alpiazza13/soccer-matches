@@ -4,6 +4,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import { UserProvider } from '../context/UserContext';
+import type { Match } from '../types/matches';
 import { API, makeMatch, server, signIn, TOKEN } from './server';
 
 const MATCHES = [
@@ -17,7 +18,16 @@ const COMPETITIONS = [
   { external_id: 2021, name: 'Premier League', code: 'PL' },
 ];
 
-// A backend that keeps each match's status and honours hide_done, as GET /matches does.
+// The backend's search (#74): the home or away team's name, short name or tla contains it.
+function matchesSearch(match: Match, search: string | null): boolean {
+  if (search === null) return true;
+  const text = search.toLowerCase();
+  return [match.home_team, match.away_team].some((team) =>
+    [team.name, team.short_name, team.tla].some((field) => field?.toLowerCase().includes(text)),
+  );
+}
+
+// A backend that keeps each match's status and honours hide_done and search, as GET /matches does.
 // Returns the list of GET /matches query strings, in order.
 function fakeBackend() {
   const done = new Map(MATCHES.map((m) => [m.external_id, m.is_done]));
@@ -28,7 +38,9 @@ function fakeBackend() {
       matchRequests.push(query.toString());
       const hideDone = query.get('hide_done') === 'true';
       return HttpResponse.json(
-        MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! })).filter((m) => !(hideDone && m.is_done)),
+        MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! }))
+          .filter((m) => !(hideDone && m.is_done))
+          .filter((m) => matchesSearch(m, query.get('search'))),
       );
     }),
     http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
@@ -461,6 +473,127 @@ describe('match list page', () => {
     expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
   });
 
+  it('a search typed in the box is sent once, after the pause, and reloads from page 1 (#74)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+
+    await userEvent.type(screen.getByLabelText('Search teams'), ' bir ');
+
+    await waitFor(() => expect(screen.queryByText('Cedar')).not.toBeInTheDocument());
+    expect(screen.getByText('Birch')).toBeInTheDocument();
+    expect(screen.queryByText('Alder')).not.toBeInTheDocument();
+    // One request for the typed word, trimmed, and as a first page: no cursor.
+    expect(matchRequests.filter((q) => q.includes('search='))).toEqual([
+      'limit=20&hide_done=false&sort=date_desc&search=bir',
+    ]);
+  });
+
+  it('clearing the search box shows every match again (#74)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    const box = await screen.findByLabelText('Search teams');
+    await userEvent.type(box, 'cedar');
+    await waitFor(() => expect(screen.queryByText('Alder')).not.toBeInTheDocument());
+
+    await userEvent.clear(box);
+
+    expect(await screen.findByText('Alder')).toBeInTheDocument();
+    expect(screen.getByText('Birch')).toBeInTheDocument();
+    expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc');
+  });
+
+  it('Load More keeps the search (#74)', async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+    await userEvent.type(screen.getByLabelText('Search teams'), 'team');
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('search=team'));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+    expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_desc&search=team&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+    );
+  });
+
+  it('a search with no results says so (#74)', async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Cedar');
+
+    await userEvent.type(screen.getByLabelText('Search teams'), 'zzz');
+
+    expect(await screen.findByText('No matches for "zzz".')).toBeInTheDocument();
+    expect(screen.queryByText('Cedar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
+  });
+
+  it('a new search names itself in "No matches" only once its own answer is in (#74)', async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    const box = await screen.findByLabelText('Search teams');
+    await userEvent.type(box, 'zzz');
+    await screen.findByText('No matches for "zzz".');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get(`${API}/matches`, async () => {
+      await held;
+      return HttpResponse.json([]);
+    }));
+
+    await userEvent.type(box, 'z');
+    // The held request is out: "Loading matches..." replaces the old message.
+    expect(await screen.findByText('Loading matches...')).toBeInTheDocument();
+    expect(screen.queryByText('No matches for "zzzz".')).not.toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText('No matches for "zzzz".')).toBeInTheDocument();
+  });
+
+  it('an empty list says "No matches.", but a failed first page does not (#74)', async () => {
+    signIn();
+    fakeBackend();
+    server.use(http.get(`${API}/matches`, () => HttpResponse.json([])));
+    render(<UserProvider><Home /></UserProvider>);
+    expect(await screen.findByText('No matches.')).toBeInTheDocument();
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.use(http.get(`${API}/matches`, () => HttpResponse.json({ detail: 'boom' }, { status: 500 })));
+    await userEvent.click(screen.getByLabelText('Hide Completed'));
+
+    await waitFor(() => expect(screen.queryByText('No matches.')).not.toBeInTheDocument());
+    await delay(20);
+    expect(screen.queryByText('No matches.')).not.toBeInTheDocument();
+  });
+
+  it('signing out clears the search for the next sign-in (#74)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await userEvent.type(await screen.findByLabelText('Search teams'), 'cedar');
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('search=cedar'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
+    await screen.findByText('Login or create an account to view your matches.');
+    act(() => {
+      localStorage.setItem('soccer_access_token', TOKEN);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+
+    expect(await screen.findByText('Alder')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search teams')).toHaveValue('');
+    expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc');
+    await delay(400); // past the debounce: nothing re-sends the old search
+    expect(matchRequests.filter((q) => q.includes('search=')).length).toBe(1);
+  });
+
   it('signs out when deleting the account returns 401', async () => {
     signIn();
     fakeBackend();
@@ -500,7 +633,8 @@ function pagedBackend(count: number) {
       const limit = Number(query.get('limit') ?? 20);
       let rows = matches
         .map((m) => ({ ...m, is_done: done.has(m.external_id) }))
-        .filter((m) => !(query.get('hide_done') === 'true' && m.is_done));
+        .filter((m) => !(query.get('hide_done') === 'true' && m.is_done))
+        .filter((m) => matchesSearch(m, query.get('search')));
       const beforeDate = query.get('before_utc_date');
       const beforeId = Number(query.get('before_match_id'));
       if (beforeDate !== null) {

@@ -5,7 +5,7 @@ from typing import cast
 
 from sqlalchemy import Select, and_, or_, select
 
-from app.models import Competition, Match, UserMatch
+from app.models import Competition, Match, Team, UserMatch
 
 
 def matches_page_query(
@@ -16,6 +16,7 @@ def matches_page_query(
     *,
     ascending: bool = False,
     competition_id: int | None = None,
+    search: str | None = None,
 ) -> Select[tuple[Match, bool | None]]:
     """One page of matches, each with the user's `is_done` (None when the user has no row).
 
@@ -28,6 +29,11 @@ def matches_page_query(
 
     `competition_id` is a competition's `external_id` (football-data.org's id, as the API
     sends it): only its matches come back; an unknown one gives no matches.
+
+    `search` (#74) keeps the matches whose home or away team has it in its `name`,
+    `short_name` or `tla`, ignoring case; `%` and `_` in it are matched literally. The caller
+    trims it; None or "" means no search. A subquery of team ids rather than a join, so the
+    match rows and the index plan stay as they are.
 
     Outer join, so matches the user never touched are kept. One row per match,
     because `user_matches` has at most one row per (user, match). Run it with
@@ -47,6 +53,15 @@ def matches_page_query(
             .where(Competition.external_id == competition_id)
             .scalar_subquery()
         )
+    if search:
+        team_ids = select(Team.id).where(
+            or_(
+                Team.name.icontains(search, autoescape=True),
+                Team.short_name.icontains(search, autoescape=True),
+                Team.tla.icontains(search, autoescape=True),
+            )
+        )
+        stmt = stmt.where(or_(Match.home_team_id.in_(team_ids), Match.away_team_id.in_(team_ids)))
     if cursor is not None:
         cursor_date, cursor_id = cursor
         # The date comparison first, as a plain range the planner reads from ix_matches_utc_date;
