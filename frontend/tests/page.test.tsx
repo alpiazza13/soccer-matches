@@ -45,6 +45,20 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
+  it('shows the signed-in email under the title, and not after signing out (#73)', async () => {
+    signIn({ email: 'fan@example.com' });
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+
+    const line = await screen.findByText('fan@example.com');
+    expect(line.closest('p')).toHaveTextContent('Signed in as fan@example.com');
+    expect(line.closest('p')).toHaveAttribute('title', 'fan@example.com');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
+    await screen.findByText('Login or create an account to view your matches.');
+    expect(screen.queryByText('fan@example.com')).not.toBeInTheDocument();
+  });
+
   it('signs out when loading matches returns 401', async () => {
     signIn();
     fakeBackend();

@@ -18,7 +18,8 @@ BASELINE = "c1fd413d454f"
 UNIQUE_USER_MATCH = "aa4f28ec7f28"
 LOGIN_ATTEMPTS = "b7e3c9d2a4f1"
 ID_SEQUENCES = "48b3ee4b29cf"
-HEAD = ID_SEQUENCES
+USERS_CREATED_AT = "e4a7c2b9f031"
+HEAD = USERS_CREATED_AT
 
 
 def alembic(db_url: str, *args: str) -> str:
@@ -229,6 +230,56 @@ def test_id_sequences_migration_fails_without_a_sequence(migrations_db_url):
     assert result.returncode != 0
     assert "no id sequence on teams" in result.stderr
     assert alembic(migrations_db_url, "current").strip() == LOGIN_ATTEMPTS
+
+
+def users_columns(db_url: str) -> set[str]:
+    engine = create_engine(db_url)
+    try:
+        return {c["name"] for c in inspect(engine).get_columns("users")}
+    finally:
+        engine.dispose()
+
+
+def test_users_created_at_migration_keeps_existing_users_null(migrations_db_url):
+    """#73: existing accounts get a NULL `created_at` (their sign-up time is unknown),
+    and the downgrade drops the column but keeps the users."""
+    alembic(migrations_db_url, "upgrade", ID_SEQUENCES)
+    assert "created_at" not in users_columns(migrations_db_url)
+
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (email, hashed_password, is_active, is_verified, hide_scores) "
+                "VALUES ('old@example.com', 'x', true, false, false)"
+            )
+        )
+
+    alembic(migrations_db_url, "upgrade", USERS_CREATED_AT)
+    assert "created_at" in users_columns(migrations_db_url)
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT email, created_at FROM users")).all() == [
+            ("old@example.com", None)
+        ]
+        conn.execute(
+            text(
+                "INSERT INTO users (email, hashed_password, is_active, is_verified, hide_scores, "
+                "created_at) VALUES ('new@example.com', 'x', true, false, false, "
+                "'2026-12-14 09:30:00+00:00')"
+            )
+        )
+    engine.dispose()
+
+    alembic(migrations_db_url, "downgrade", ID_SEQUENCES)
+    assert "created_at" not in users_columns(migrations_db_url)
+    engine = create_engine(migrations_db_url)
+    with engine.connect() as conn:
+        emails = conn.execute(text("SELECT email FROM users ORDER BY email")).scalars().all()
+    engine.dispose()
+    assert emails == ["new@example.com", "old@example.com"]
+
+    alembic(migrations_db_url, "upgrade", "head")
+    assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"
 
 
 def test_models_match_migrations_at_head(migrations_db_url):
