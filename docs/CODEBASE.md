@@ -88,6 +88,7 @@ flowchart LR
 - `frontend/components/RefreshButton.tsx` starts synchronization and displays freshness information.
 - `frontend/types/api.ts` is generated (`npm run gen:api`, never edited by hand): `paths` (every route with its parameters, body and responses) and `components["schemas"]` (every Pydantic schema), from the backend's OpenAPI schema.
 - `frontend/types/matches.ts` gives short names to the generated schemas the components use: `Match`, `Team`, `Competition`, `Score` and `SyncStatus`.
+- `frontend/types/images.d.ts` types image imports (`import appIcon from './icon.png'`) for `tsc`; the generated `next-env.d.ts` does too, but it's git-ignored and CI type-checks before it exists.
 - `frontend/lib/api.ts` is the typed API client (§9).
 - `frontend/app/globals.css` imports Tailwind CSS and establishes global colors and typography.
 - `frontend/Dockerfile.dev` builds the Compose frontend image (`node:24-slim`, `npm ci` from the lockfile, so `node_modules` has Linux binaries; the source is mounted at run time). `frontend/Dockerfile.dev.dockerignore` sends only the package files to Docker.
