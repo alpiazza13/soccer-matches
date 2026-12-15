@@ -51,11 +51,12 @@ describe('match list page', () => {
     const { container } = render(<UserProvider><Home /></UserProvider>);
 
     const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
-    // Decorative (alt=""), so it has no accessible role: find it next to the title.
-    const logo = title.parentElement!.parentElement!.querySelector('img');
-    expect(logo).toHaveAttribute('src', '/icon.png');
-    expect(logo).toHaveAttribute('alt', '');
-    expect(container.querySelectorAll('img')).toHaveLength(1);
+    // Decorative (alt=""), so it has no accessible role; it is the page's only image.
+    const images = container.querySelectorAll('img');
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute('src')).toMatch(/icon.*\.png/);
+    expect(images[0]).toHaveAttribute('alt', '');
+    expect(title.closest('div.flex')).toContainElement(images[0]);
   });
 
   it('shows the signed-in email under the title, and not after signing out (#73)', async () => {

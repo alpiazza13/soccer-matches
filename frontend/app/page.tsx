@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useEffect, useRef, useState, useCallback } from 'react';
+import appIcon from './icon.png';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
@@ -221,9 +222,10 @@ export default function Home() {
         <div className="flex justify-between items-end gap-4 mb-8 border-b border-slate-200 pb-6">
           {/* min-w-0 lets this column shrink, so a long email is cut short rather than widening the row. */}
           <div className="flex min-w-0 items-center gap-3">
-            {/* The tab icon (#77). The browser already has /icon.png for the tab, so it isn't
-                re-encoded (unoptimized); alt is empty because the title beside it names the app. */}
-            <Image src="/icon.png" alt="" width={44} height={44} unoptimized className="h-11 w-11 shrink-0" />
+            {/* The tab icon (#77), imported so it gets a hashed, long-cached URL; unoptimized because
+                it is already small, so the page needs no image optimiser. alt is empty because the
+                title beside it names the app. */}
+            <Image src={appIcon} alt="" width={44} height={44} unoptimized className="h-11 w-11 shrink-0" />
             <div className="min-w-0">
               <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Matches Queue</h1>
               {email && (

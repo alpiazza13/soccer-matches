@@ -464,7 +464,7 @@ It displays backend `detail` errors (including `429`'s "Too many failed sign-in 
 
 `frontend/app/page.tsx` is a client component. Without a token it renders the login card. The page's grey background fills the window in both states; the signed-in content is a centred column at most 896px wide (`max-w-4xl`), so a match card stays readable on a wide screen. With a token it:
 
-- Shows the app icon (`/icon.png`, the tab icon, unoptimized so the browser reuses it) to the left of the "Matches Queue" title (#77).
+- Shows the app icon (`app/icon.png`, the tab icon, imported so it gets a hashed, long-cached `/_next/static/media/` URL, and `unoptimized`, so it needs no image optimiser) to the left of the "Matches Queue" title (#77).
 - Shows "Signed in as <email>" under the "Matches Queue" title once the profile has loaded (#73); a long email is cut with an ellipsis, and the full address is its tooltip.
 - Fetches `/matches` in pages of 20.
 - Sends `limit`, `hide_done` and `sort`, and `competition_id` when a competition is picked; Load More also sends the cursor, taken from the last match in `matches`, the last one fetched: `before_utc_date` and `before_match_id` newest first, `after_utc_date` and `after_match_id` oldest first. The last one shown would give the same page, because the server filters a match ticked since either way; the last fetched is simply the end of what the server sent.
