@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -20,6 +21,13 @@ class TeamSchema(BaseModel):
     tla: str | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
+
+
+class MatchSort(StrEnum):
+    """`GET /matches`' order (#54): by kick-off time, newest or oldest first."""
+
+    DATE_DESC = "date_desc"
+    DATE_ASC = "date_asc"
 
 
 class CompetitionSchema(BaseModel):

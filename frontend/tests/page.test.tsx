@@ -12,6 +12,11 @@ const MATCHES = [
   makeMatch({ external_id: 3, home_team: { external_id: 13, name: 'Cedar City', short_name: 'Cedar', tla: 'CED' } }),
 ];
 
+const COMPETITIONS = [
+  { external_id: 2002, name: 'Bundesliga', code: 'BL1' },
+  { external_id: 2021, name: 'Premier League', code: 'PL' },
+];
+
 // A backend that keeps each match's status and honours hide_done, as GET /matches does.
 // Returns the list of GET /matches query strings, in order.
 function fakeBackend() {
@@ -26,6 +31,7 @@ function fakeBackend() {
         MATCHES.map((m) => ({ ...m, is_done: done.get(m.external_id)! })).filter((m) => !(hideDone && m.is_done)),
       );
     }),
+    http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
     http.post(`${API}/matches/:id/status`, ({ params, request }) => {
       done.set(Number(params.id), new URL(request.url).searchParams.get('is_done') === 'true');
       return HttpResponse.json({ message: 'ok' });
@@ -33,6 +39,7 @@ function fakeBackend() {
     http.get(`${API}/api/matches/sync/status`, () =>
       HttpResponse.json({ last_run_at: '2026-12-11T08:00:00Z', is_fresh: true, status: 'SUCCESS' }),
     ),
+    http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
   );
   return matchRequests;
 }
@@ -82,6 +89,7 @@ describe('match list page', () => {
       http.get(`${API}/api/matches/sync/status`, () =>
         HttpResponse.json({ last_run_at: null, is_fresh: false, status: null }),
       ),
+      http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
     );
     render(<UserProvider><Home /></UserProvider>);
 
@@ -105,7 +113,7 @@ describe('match list page', () => {
     render(<UserProvider><Home /></UserProvider>);
 
     expect(await screen.findByText('Birch')).toBeInTheDocument();
-    expect(matchRequests).toEqual(['limit=20&hide_done=false']);
+    expect(matchRequests).toEqual(['limit=20&hide_done=false&sort=date_desc']);
 
     await userEvent.click(screen.getByLabelText('Hide Completed'));
 
@@ -113,7 +121,10 @@ describe('match list page', () => {
     expect(screen.getByText('Alder')).toBeInTheDocument();
     expect(screen.getByText('Cedar')).toBeInTheDocument();
     await delay(100); // let any second request arrive before counting
-    expect(matchRequests).toEqual(['limit=20&hide_done=false', 'limit=20&hide_done=true']);
+    expect(matchRequests).toEqual([
+      'limit=20&hide_done=false&sort=date_desc',
+      'limit=20&hide_done=true&sort=date_desc',
+    ]);
   });
 
   it('with "Hide Completed" on, a match ticked done disappears at once', async () => {
@@ -163,8 +174,180 @@ describe('match list page', () => {
     expect(screen.queryByText('Team 20')).not.toBeInTheDocument();
     // Team 20 (external_id 120) kicks off at 15:06 UTC; the time goes back as the API sent it.
     expect(matchRequests.at(-1)).toBe(
-      'limit=20&hide_done=true&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+      'limit=20&hide_done=true&sort=date_desc&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
     );
+  });
+
+  it('"Oldest first" asks for sort=date_asc once and shows the oldest match first (#54)', async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 1')).toBeInTheDocument());
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+    expect(screen.queryByText('Team 1')).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Mark Team/)[0]).toHaveAccessibleName('Mark Team 25 vs Eastfield as done');
+    await delay(100); // let any second request arrive before counting
+    expect(matchRequests).toEqual([
+      'limit=20&hide_done=false&sort=date_desc',
+      'limit=20&hide_done=false&sort=date_asc',
+    ]);
+  });
+
+  it('oldest first, Load More sends the last match fetched as an after_* cursor and skips none', async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await userEvent.selectOptions(await screen.findByLabelText('Sort'), 'Oldest first');
+    await waitFor(() => expect(screen.getByText('Team 6')).toBeInTheDocument());
+    expect(screen.queryByText('Team 5')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    for (let n = 1; n <= 25; n++) {
+      expect(await screen.findByText(`Team ${n}`)).toBeInTheDocument();
+    }
+    // Team 6 (external_id 106), the 20th oldest, kicks off at 15:20 UTC.
+    expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_asc&after_utc_date=2026-12-06T15%3A20%3A00&after_match_id=106',
+    );
+  });
+
+  it('a competition picked in the filter is sent as competition_id, and "All" drops it (#54)', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    const filter = await screen.findByLabelText('Competition');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Newest first',
+      'Oldest first',
+      'All competitions',
+      'Bundesliga',
+      'Premier League',
+    ]);
+
+    await userEvent.selectOptions(filter, 'Bundesliga');
+    await waitFor(() => expect(matchRequests).toHaveLength(2));
+    await userEvent.selectOptions(filter, 'All competitions');
+    await waitFor(() => expect(matchRequests).toHaveLength(3));
+
+    expect(matchRequests).toEqual([
+      'limit=20&hide_done=false&sort=date_desc',
+      'limit=20&hide_done=false&sort=date_desc&competition_id=2002',
+      'limit=20&hide_done=false&sort=date_desc',
+    ]);
+  });
+
+  it('without competitions (a failed GET /competitions) the filter is left out and matches still load', async () => {
+    signIn();
+    fakeBackend();
+    server.use(
+      http.get(`${API}/competitions`, () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+
+    expect(await screen.findByText('Birch')).toBeInTheDocument();
+    await delay(50);
+    expect(screen.queryByLabelText('Competition')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Sort')).toBeInTheDocument();
+    expect(localStorage.getItem('soccer_access_token')).toBe(TOKEN);
+  });
+
+  it("a late answer for the previous competition doesn't replace the current list", async () => {
+    signIn();
+    fakeBackend();
+    let releaseBundesliga!: () => void;
+    const bundesligaHeld = new Promise<void>((resolve) => (releaseBundesliga = resolve));
+    let bundesligaAnswered!: () => void;
+    const bundesligaDone = new Promise<void>((resolve) => (bundesligaAnswered = resolve));
+    server.use(
+      http.get(`${API}/matches`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('competition_id') === '2002') {
+          await bundesligaHeld;
+          bundesligaAnswered();
+          return HttpResponse.json([makeMatch({
+            external_id: 77,
+            home_team: { external_id: 70, name: 'Late Bundesliga FC', short_name: 'Late Bundesliga', tla: 'LBF' },
+          })]);
+        }
+        return HttpResponse.json(MATCHES);
+      }),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+    const filter = await screen.findByLabelText('Competition');
+    await screen.findByText('Alder');
+
+    await userEvent.selectOptions(filter, 'Bundesliga');
+    await userEvent.selectOptions(filter, 'All competitions');
+    expect(await screen.findByText('Alder')).toBeInTheDocument();
+
+    releaseBundesliga();
+    await bundesligaDone;
+    await delay(20);
+
+    expect(screen.queryByText('Late Bundesliga')).not.toBeInTheDocument();
+    expect(screen.getByText('Alder')).toBeInTheDocument();
+  });
+
+  it("a late Load More from before a sort change isn't appended to the new order", async () => {
+    signIn();
+    const matchRequests = pagedBackend(25);
+    let releaseLoadMore!: () => void;
+    const loadMoreHeld = new Promise<void>((resolve) => (releaseLoadMore = resolve));
+    let loadMoreAnswered!: () => void;
+    const loadMoreDone = new Promise<void>((resolve) => (loadMoreAnswered = resolve));
+    server.use(
+      http.get(`${API}/matches`, async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('before_match_id') === null) return undefined; // pagedBackend answers
+        matchRequests.push(query.toString());
+        await loadMoreHeld;
+        loadMoreAnswered();
+        return HttpResponse.json([makeMatch({
+          external_id: 99,
+          home_team: { external_id: 90, name: 'Late Page FC', short_name: 'Late Page', tla: 'LPF' },
+        })]);
+      }),
+    );
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await waitFor(() => expect(matchRequests.at(-1)).toContain('before_match_id=120'));
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+
+    releaseLoadMore();
+    await loadMoreDone;
+    await delay(20);
+
+    expect(screen.queryByText('Late Page')).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Mark /)).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'Load More' })).toBeEnabled();
+  });
+
+  it('signing out resets the sort and the competition for the next sign-in', async () => {
+    signIn();
+    const matchRequests = fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await userEvent.selectOptions(await screen.findByLabelText('Competition'), 'Bundesliga');
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+    await waitFor(() => expect(matchRequests.at(-1)).toBe(
+      'limit=20&hide_done=false&sort=date_asc&competition_id=2002',
+    ));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
+    await screen.findByText('Login or create an account to view your matches.');
+    act(() => {
+      localStorage.setItem('soccer_access_token', TOKEN);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'soccer_access_token' }));
+    });
+
+    await waitFor(() => expect(matchRequests.at(-1)).toBe('limit=20&hide_done=false&sort=date_desc'));
+    expect(await screen.findByLabelText('Competition')).toHaveValue('');
+    expect(screen.getByLabelText('Sort')).toHaveValue('date_desc');
   });
 
   it('signs out when deleting the account returns 401', async () => {
@@ -186,7 +369,8 @@ describe('match list page', () => {
 });
 
 // `count` matches, Team 1 newest, and a GET /matches that pages them as the backend does
-// (newest first, hide_done honoured on the server). Returns the GET /matches query strings.
+// (newest first or, with sort=date_asc, oldest first; hide_done honoured on the server).
+// Returns the GET /matches query strings.
 function pagedBackend(count: number) {
   const matches = Array.from({ length: count }, (_, i) =>
     makeMatch({
@@ -211,6 +395,14 @@ function pagedBackend(count: number) {
       if (beforeDate !== null) {
         rows = rows.filter((m) => m.utc_date < beforeDate || (m.utc_date === beforeDate && m.external_id < beforeId));
       }
+      if (query.get('sort') === 'date_asc') {
+        rows = rows.reverse();
+        const afterDate = query.get('after_utc_date');
+        const afterId = Number(query.get('after_match_id'));
+        if (afterDate !== null) {
+          rows = rows.filter((m) => m.utc_date > afterDate || (m.utc_date === afterDate && m.external_id > afterId));
+        }
+      }
       return HttpResponse.json(rows.slice(0, limit));
     }),
     http.post(`${API}/matches/:id/status`, ({ params, request }) => {
@@ -222,6 +414,7 @@ function pagedBackend(count: number) {
     http.get(`${API}/api/matches/sync/status`, () =>
       HttpResponse.json({ last_run_at: '2026-12-11T08:00:00Z', is_fresh: true, status: 'SUCCESS' }),
     ),
+    http.get(`${API}/competitions`, () => HttpResponse.json(COMPETITIONS)),
   );
   return matchRequests;
 }

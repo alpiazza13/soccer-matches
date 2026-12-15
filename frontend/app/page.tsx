@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
-import { Match, SyncStatus } from '../types/matches';
+import { Competition, Match, MatchSort, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
 
@@ -15,21 +15,39 @@ export default function Home() {
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
+  const [sort, setSort] = useState<MatchSort>('date_desc');
+  // A competition's external_id, or null for all of them.
+  const [competitionId, setCompetitionId] = useState<number | null>(null);
+  // null until GET /competitions answers, and if it fails: the filter is then not shown.
+  const [competitions, setCompetitions] = useState<Competition[] | null>(null);
   const LIMIT = 20;
+  // Numbers each GET /matches; only the latest one may change the list. Changing the sort or the
+  // competition while a request is out (a first page or a Load More) would otherwise let the
+  // older answer land last: the wrong competition, or the other order appended to page 1.
+  const latestRequest = useRef(0);
 
   // `after` is the last match already fetched (null for the first page): the backend returns
-  // only older ones. A cursor, not an offset, because ticking a match with "Hide Completed" on
-  // shortens the server's filtered list, and an offset would then skip a match (#48).
+  // only the ones after it in the current order, older ones newest first (before_*) and newer
+  // ones oldest first (after_*, #54). A cursor, not an offset, because ticking a match with
+  // "Hide Completed" on shortens the server's filtered list, and an offset would then skip a
+  // match (#48).
   const fetchMatches = useCallback(async (after: Match | null) => {
     if (!token) return;
+    const request = ++latestRequest.current;
+    const isLatest = () => request === latestRequest.current;
     setIsMatchesLoading(true);
     if (after) {
       setIsLoadingMore(true);
     }
-    const cursor = after ? { before_utc_date: after.utc_date, before_match_id: after.external_id } : {};
+    const cursor = !after
+      ? {}
+      : sort === 'date_asc'
+        ? { after_utc_date: after.utc_date, after_match_id: after.external_id }
+        : { before_utc_date: after.utc_date, before_match_id: after.external_id };
+    const competition = competitionId === null ? {} : { competition_id: competitionId };
     try {
       const { data: newData, error, response } = await api.GET('/matches', {
-        params: { query: { limit: LIMIT, hide_done: hideDone, ...cursor } },
+        params: { query: { limit: LIMIT, hide_done: hideDone, sort, ...competition, ...cursor } },
         headers: authHeader(token),
       });
 
@@ -42,6 +60,7 @@ export default function Home() {
         throw new Error(errorDetail(error) ?? `Request failed with status ${response.status}`);
       }
 
+      if (!isLatest()) return;
       const normalizedData = Array.isArray(newData) ? newData : [];
 
       setMatches(prev => {
@@ -52,12 +71,14 @@ export default function Home() {
       });
     } catch (error) {
       console.error("Failed to fetch matches:", error);
-      setMatches([]);
+      if (isLatest()) setMatches([]);
     } finally {
-      setIsLoadingMore(false);
-      setIsMatchesLoading(false);
+      if (isLatest()) {
+        setIsLoadingMore(false);
+        setIsMatchesLoading(false);
+      }
     }
-  }, [token, hideDone, signOutIfCurrent]);
+  }, [token, hideDone, sort, competitionId, signOutIfCurrent]);
 
   // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
   // for later requests): hide them here so they disappear at once.
@@ -86,8 +107,9 @@ export default function Home() {
   }, [fetchMatches, fetchSyncStatus]);
 
 
-  // Also re-runs when "Hide Completed" changes: fetchMatches depends on hideDone, so this one
-  // effect reloads the list for both (a second effect on [hideDone] used to fetch it twice).
+  // Also re-runs when "Hide Completed", the sort or the competition changes: fetchMatches depends
+  // on them, so this one effect reloads the list for all of them (a second effect on [hideDone]
+  // used to fetch it twice).
   useEffect(() => {
     if (token) {
       setMatches([]); // Clear matches when user changes
@@ -102,7 +124,30 @@ export default function Home() {
   useEffect(() => {
     if (!token) {
       setMatches([]);
+      // The next sign-in starts unfiltered: a competition kept from this session would stay
+      // applied with no select to clear it if that session's GET /competitions fails.
+      setSort('date_desc');
+      setCompetitionId(null);
+      setCompetitions(null);
     }
+  }, [token]);
+
+  // The competitions for the filter. Any failure (a 401 included: the match list handles that,
+  // or a backend from before #54 answering 404) just leaves the filter out.
+  useEffect(() => {
+    if (!token) return;
+    let current = true;
+    api.GET('/competitions', { headers: authHeader(token) })
+      .then(({ data }) => {
+        if (current) setCompetitions(data ?? null);
+      })
+      .catch((error) => {
+        console.error("Failed to fetch competitions:", error);
+        if (current) setCompetitions(null);
+      });
+    return () => {
+      current = false;
+    };
   }, [token]);
 
   if (!token) {
@@ -210,6 +255,42 @@ export default function Home() {
           </div>
         </div>
         
+        <div className="flex flex-wrap items-center gap-6 mb-6">
+          <div className="flex items-center gap-2">
+            <label htmlFor="sort" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              Sort
+            </label>
+            <select
+              id="sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as MatchSort)}
+              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+            >
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+            </select>
+          </div>
+
+          {competitions && competitions.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="competition" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                Competition
+              </label>
+              <select
+                id="competition"
+                value={competitionId ?? ''}
+                onChange={(e) => setCompetitionId(e.target.value === '' ? null : Number(e.target.value))}
+                className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+              >
+                <option value="">All competitions</option>
+                {competitions.map((c) => (
+                  <option key={c.external_id} value={c.external_id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
         <div className="grid gap-3 mb-8">
           {isMatchesLoading && visibleMatches.length === 0 ? (
             <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-10 text-slate-500">

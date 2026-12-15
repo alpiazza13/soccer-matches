@@ -139,12 +139,33 @@ export interface paths {
         };
         /**
          * Read Matches
-         * @description Return matches, newest first, with the current user's `is_done` state.
+         * @description Return matches, newest first (or oldest first), with the current user's `is_done` state.
          *
          *     For the next page, send the `utc_date` and `external_id` of the last match of the previous
-         *     one as `before_utc_date` and `before_match_id`: only older matches come back (#48).
+         *     one: as `before_utc_date` and `before_match_id` when newest first (only older matches come
+         *     back, #48), as `after_utc_date` and `after_match_id` when oldest first (only newer ones, #54).
          */
         get: operations["read_matches_matches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Competitions
+         * @description The stored competitions, by name: the match list's competition filter (#54).
+         */
+        get: operations["read_competitions_competitions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -291,6 +312,12 @@ export interface components {
              */
             is_done: boolean;
         };
+        /**
+         * MatchSort
+         * @description `GET /matches`' order (#54): by kick-off time, newest or oldest first.
+         * @enum {string}
+         */
+        MatchSort: "date_desc" | "date_asc";
         /**
          * MessageResponse
          * @description A response that carries only a human-readable message.
@@ -651,10 +678,18 @@ export interface operations {
             query?: {
                 hide_done?: boolean;
                 limit?: number;
-                /** @description With before_match_id: the utc_date of the last match of the previous page. */
+                /** @description date_desc: newest first; date_asc: oldest first. */
+                sort?: components["schemas"]["MatchSort"];
+                /** @description Only this competition's matches (its external_id). */
+                competition_id?: number | null;
+                /** @description date_desc only, with before_match_id: the utc_date of the last match of the previous page. */
                 before_utc_date?: string | null;
-                /** @description With before_utc_date: the external_id of the last match of the previous page. */
+                /** @description date_desc only, with before_utc_date: the external_id of the last match of the previous page. */
                 before_match_id?: number | null;
+                /** @description date_asc only, with after_match_id: the utc_date of the last match of the previous page. */
+                after_utc_date?: string | null;
+                /** @description date_asc only, with after_utc_date: the external_id of the last match of the previous page. */
+                after_match_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -682,6 +717,35 @@ export interface operations {
             };
             /** @description Validation Error */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    read_competitions_competitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompetitionSchema"][];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

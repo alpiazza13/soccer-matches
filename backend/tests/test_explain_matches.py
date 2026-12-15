@@ -71,9 +71,23 @@ def test_page_query_sql_is_the_route_query(hide_done):
 
 
 def test_page_query_sql_with_a_cursor_is_the_load_more_query():
-    sql = page_query_sql(user_id=7, hide_done=True, before=(datetime(2020, 5, 1, 15, 0), 4242))
+    sql = page_query_sql(user_id=7, hide_done=True, cursor=(datetime(2020, 5, 1, 15, 0), 4242))
     assert "matches.utc_date <= '2020-05-01 15:00:00'" in sql
     assert "matches.external_id < 4242" in sql
+
+
+def test_page_query_sql_oldest_first_and_by_competition():
+    sql = page_query_sql(
+        user_id=7,
+        hide_done=False,
+        cursor=(datetime(2020, 5, 1, 15, 0), 4242),
+        ascending=True,
+        competition_id=2001,
+    )
+    assert "ORDER BY matches.utc_date ASC, matches.external_id ASC" in sql
+    assert "matches.utc_date >= '2020-05-01 15:00:00'" in sql
+    assert "matches.external_id > 4242" in sql
+    assert "competitions.external_id = 2001" in sql
 
 
 @pytest.mark.postgres_only
@@ -95,11 +109,18 @@ def test_seed_and_explain_on_postgres():
             report = explain(engine, user_id=1)
 
             assert report.startswith("-- matches: 300")
-            for page in ("first page", "Load More after the match 151 down"):
+            for page in (
+                "first page",
+                "Load More after the match 151 down",
+                "oldest first, first page",
+                "oldest first, Load More after the middle match",
+                "competition 2001, first page",
+            ):
                 for hide_done in ("false", "true"):
                     assert f"-- {page}, hide_done={hide_done}, user 1" in report
-            assert report.count("Execution Time") == 4
+            assert report.count("Execution Time") == 10
             assert "Index Cond: (utc_date <=" in report
+            assert "Index Cond: (utc_date >=" in report
 
             # The app can list the seeded data: every row serializes like GET /matches does it.
             with Session(engine) as db:

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import Select
 
-from app.models import Match, User, UserMatch
+from app.models import Competition, Match, User, UserMatch
 from app.services.matches import matches_page_query
 
 
@@ -55,3 +55,30 @@ def test_page_shows_only_this_users_state_and_hides_only_their_done_matches(db_s
     # hide_done drops only the user's own done matches: Alice's `False` row and no row both stay.
     assert page(db_session, alice.id, hide_done=True) == [(920002, False), (920003, None)]
     assert page(db_session, bob.id, hide_done=True) == [(920001, None), (920003, None)]
+
+
+def test_page_oldest_first_and_by_competition(db_session):
+    """`ascending` flips the order and the cursor; `competition_id` is the external id."""
+    user = make_user(db_session, "carol-page@example.com")
+    league = Competition(external_id=930001, name="Service League", code="SVL")
+    cup = Competition(external_id=930002, name="Service Cup", code="SVC")
+    db_session.add_all([league, cup])
+    db_session.flush()
+    db_session.add_all(
+        [
+            Match(external_id=930011, utc_date=datetime(2026, 4, 1), competition_id=league.id),
+            Match(external_id=930012, utc_date=datetime(2026, 4, 2), competition_id=cup.id),
+            Match(external_id=930013, utc_date=datetime(2026, 4, 3), competition_id=league.id),
+        ]
+    )
+    db_session.flush()
+
+    def ids(**kwargs) -> list[int | None]:
+        stmt = matches_page_query(user.id, False, limit=100, **kwargs)
+        return [m.external_id for m, _ in db_session.execute(stmt).all() if m.external_id > 930000]
+
+    assert ids(ascending=True) == [930011, 930012, 930013]
+    assert ids(ascending=True, cursor=(datetime(2026, 4, 1), 930011)) == [930012, 930013]
+    assert ids(cursor=(datetime(2026, 4, 3), 930013)) == [930012, 930011]
+    assert ids(competition_id=930001) == [930013, 930011]
+    assert ids(competition_id=930001, ascending=True) == [930011, 930013]

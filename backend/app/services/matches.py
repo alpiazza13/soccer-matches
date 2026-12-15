@@ -5,22 +5,29 @@ from typing import cast
 
 from sqlalchemy import Select, and_, or_, select
 
-from app.models import Match, UserMatch
+from app.models import Competition, Match, UserMatch
 
 
 def matches_page_query(
     user_id: int,
     hide_done: bool,
     limit: int,
-    before: tuple[datetime, int] | None = None,
+    cursor: tuple[datetime, int] | None = None,
+    *,
+    ascending: bool = False,
+    competition_id: int | None = None,
 ) -> Select[tuple[Match, bool | None]]:
-    """Matches newest first, each with the user's `is_done` (None when the user has no row).
+    """One page of matches, each with the user's `is_done` (None when the user has no row).
 
-    Ordered by `(utc_date, external_id)` descending, so matches that kick off at the same
-    time keep one order. `before` is the `(utc_date, external_id)` of the last match of the
-    previous page (a naive UTC datetime, as stored): only matches strictly older come back.
-    Keyset paging, not an offset, so ticking a match done between pages with `hide_done`
-    shifts nothing (#48).
+    Ordered by `(utc_date, external_id)`, newest first, or oldest first with `ascending` (#54),
+    so matches that kick off at the same time keep one order. `cursor` is the
+    `(utc_date, external_id)` of the last match of the previous page (a naive UTC datetime, as
+    stored): only matches strictly after it in that order come back, so older ones newest
+    first and newer ones oldest first. Keyset paging, not an offset, so ticking a match done
+    between pages with `hide_done` shifts nothing (#48).
+
+    `competition_id` is a competition's `external_id` (football-data.org's id, as the API
+    sends it): only its matches come back; an unknown one gives no matches.
 
     Outer join, so matches the user never touched are kept. One row per match,
     because `user_matches` has at most one row per (user, match). Run it with
@@ -33,19 +40,39 @@ def matches_page_query(
     if hide_done:
         # Same SQL as before 2.0 style (`= false OR IS NULL`), so the query plan is unchanged.
         stmt = stmt.where(or_(UserMatch.is_done == False, UserMatch.is_done.is_(None)))  # noqa: E712
-    if before is not None:
-        before_date, before_id = before
-        # `utc_date <= d` first, as a plain range the planner reads from ix_matches_utc_date;
-        # the OR then drops, among matches at the cursor's time, the cursor itself and those
-        # with a higher external_id (they came before it in the list).
+    if competition_id is not None:
         stmt = stmt.where(
-            Match.utc_date <= before_date,
-            or_(
-                Match.utc_date < before_date,
-                and_(Match.utc_date == before_date, Match.external_id < before_id),
-            ),
+            Match.competition_id
+            == select(Competition.id)
+            .where(Competition.external_id == competition_id)
+            .scalar_subquery()
         )
-    page = stmt.order_by(Match.utc_date.desc(), Match.external_id.desc()).limit(limit)
+    if cursor is not None:
+        cursor_date, cursor_id = cursor
+        # The date comparison first, as a plain range the planner reads from ix_matches_utc_date;
+        # the OR then drops, among matches at the cursor's time, the cursor itself and those
+        # that came before it in the list.
+        if ascending:
+            stmt = stmt.where(
+                Match.utc_date >= cursor_date,
+                or_(
+                    Match.utc_date > cursor_date,
+                    and_(Match.utc_date == cursor_date, Match.external_id > cursor_id),
+                ),
+            )
+        else:
+            stmt = stmt.where(
+                Match.utc_date <= cursor_date,
+                or_(
+                    Match.utc_date < cursor_date,
+                    and_(Match.utc_date == cursor_date, Match.external_id < cursor_id),
+                ),
+            )
+    if ascending:
+        order = (Match.utc_date.asc(), Match.external_id.asc())
+    else:
+        order = (Match.utc_date.desc(), Match.external_id.desc())
+    page = stmt.order_by(*order).limit(limit)
     # SQLAlchemy types the column as `bool` (it's NOT NULL in user_matches); the outer join
     # makes it None for matches without a row, which the declared return type says.
     return cast(Select[tuple[Match, bool | None]], page)
