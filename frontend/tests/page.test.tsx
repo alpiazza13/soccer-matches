@@ -71,6 +71,8 @@ describe('match list page', () => {
       expect(image.getAttribute('src')).toMatch(/icon.*\.png/);
       expect(image).toHaveAttribute('alt', '');
       expect(header).toContainElement(image);
+      // Only on windows wide enough for both, so neither adds a sideways scrollbar.
+      expect(image).toHaveClass('hidden', 'min-[1400px]:block');
     }
     expect(images.map((image) => image.className)).toEqual([
       expect.stringContaining('right-full'),

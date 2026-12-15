@@ -251,11 +251,14 @@ export default function Home() {
             a long email is still cut short (max-w-xs truncate). */}
         <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-200 pb-6">
           {/* The tab icon (#77), large, in the margins on both sides of the header: absolute, so the
-              title and controls lay out as if it weren't there. Imported so it gets a hashed,
+              title and controls lay out as if it weren't there. Shown only on windows of 1400px and up:
+              the header is at most 1088px wide and each head needs 144px beside it, so on a narrower
+              window they would run off the edges and the right one would add a sideways scrollbar.
+              Imported so it gets a hashed,
               long-cached URL; unoptimized because it is already small, so the page needs no image
               optimiser. alt is empty because the title names the app. */}
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 h-30 w-30 -translate-y-1/2" />
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 h-30 w-30 -translate-y-1/2" />
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
           <div className="min-w-0">
             <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
             {email && (
