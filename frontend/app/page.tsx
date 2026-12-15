@@ -231,7 +231,7 @@ export default function Home() {
               optimiser. alt is empty because the title names the app. */}
           <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 h-30 w-30 -translate-y-1/2" />
           <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 h-30 w-30 -translate-y-1/2" />
-          <div className="flex shrink-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-4">
             <div className="min-w-0">
               <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
               {email && (
