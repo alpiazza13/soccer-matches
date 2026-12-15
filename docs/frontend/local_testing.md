@@ -10,7 +10,7 @@ npm test -- tests/MatchCard.test.tsx   # one file
 npx vitest                             # watch mode: re-runs on save
 ```
 
-You should see `Test Files  4 passed` and `Tests  16 passed` (the counts grow with new tests). They run in jsdom, a browser stand-in, with [MSW](https://mswjs.io) answering the backend's requests, so they need no backend, database or `.env.local`. A request that no test handler answers fails the test with `[MSW] Error: intercepted a request without a matching request handler`, so nothing reaches a real server.
+You should see `Test Files  4 passed` and `Tests  16 passed` (the counts grow with new tests). They run in jsdom, a browser stand-in, with [MSW](https://mswjs.io) answering the backend's requests, so they need no backend, database or `.env.local`. A request that no test handler answers fails the test with `[MSW] Error: intercepted a request without a matching request handler`, so nothing reaches a real server. They run in the `America/New_York` time zone (`TZ` in `vitest.config.mts`), so dates shown or sent in local time come out the same on every machine, CI (UTC) included: a test that writes an expected local time assumes New York.
 
 To add a test, put a `*.test.tsx` file in `tests/` and declare the responses it needs with ``server.use(http.get(`${API}/…`, () => HttpResponse.json(…)))``. `tests/server.ts` has helpers: `makeMatch()` for a made-up match, `signIn()` for a signed-in user. How they work: CODEBASE §11, "Frontend tests".
 
