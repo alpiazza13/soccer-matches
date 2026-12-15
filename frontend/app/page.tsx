@@ -194,8 +194,11 @@ export default function Home() {
     }
   };
 
+  // The grey fills the whole window, like the sign-in screen; the list stays a centred,
+  // readable column (max-w-4xl).
   return (
-      <main className="max-w-4xl mx-auto p-8 bg-slate-50 min-h-screen">
+    <div className="min-h-screen bg-slate-50">
+      <main className="max-w-4xl mx-auto p-8">
 
         <div className="flex justify-between items-end gap-4 mb-8 border-b border-slate-200 pb-6">
           {/* min-w-0 lets this column shrink, so a long email is cut short rather than widening the row. */}
@@ -329,5 +332,6 @@ export default function Home() {
       )}
 
       </main>
+    </div>
     );
   }

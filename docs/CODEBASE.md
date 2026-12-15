@@ -461,7 +461,7 @@ It displays backend `detail` errors (including `429`'s "Too many failed sign-in 
 
 ### Match list page
 
-`frontend/app/page.tsx` is a client component. Without a token it renders the login card. With a token it:
+`frontend/app/page.tsx` is a client component. Without a token it renders the login card. The page's grey background fills the window in both states; the signed-in content is a centred column at most 896px wide (`max-w-4xl`), so a match card stays readable on a wide screen. With a token it:
 
 - Shows "Signed in as <email>" under the "Matches" title once the profile has loaded (#73); a long email is cut with an ellipsis, and the full address is its tooltip.
 - Fetches `/matches` in pages of 20.
