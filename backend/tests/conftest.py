@@ -25,7 +25,7 @@ from app.schemas import (
     TeamSchema,
 )
 from app.utils.security import create_access_token, hash_password
-from app.utils.time_provider import DatetimeProvider, TimeProvider
+from app.utils.time_provider import DatetimeProvider, TimeProvider, get_utc_clock
 from tests.postgres_test_db import prepare_postgres_test_database
 
 
@@ -69,6 +69,20 @@ class MockDatetimeProvider(DatetimeProvider):
     def set_datetime(self, dt: datetime):
         """Set the current datetime."""
         self._current_datetime = dt
+
+
+@pytest.fixture
+def fixed_utc_clock():
+    """Factory: `fixed_utc_clock(start)` serves a `MockDatetimeProvider` at `start` through
+    `get_utc_clock` (the clock routes read) and returns it; the override goes at teardown."""
+
+    def _serve(start: datetime) -> MockDatetimeProvider:
+        provider = MockDatetimeProvider(start)
+        app.dependency_overrides[get_utc_clock] = lambda: provider
+        return provider
+
+    yield _serve
+    app.dependency_overrides.pop(get_utc_clock, None)
 
 
 @pytest.fixture

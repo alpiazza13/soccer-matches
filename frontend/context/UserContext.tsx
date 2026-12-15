@@ -12,6 +12,8 @@ interface UserContextType {
   // about the new token.
   signOutIfCurrent: (token: string) => void;
   hideScores: boolean;
+  // The signed-in account's email, from GET /users/me; null while signed out or loading.
+  email: string | null;
   setHideScores: (value: boolean) => Promise<void>;
   isLoadingSettings: boolean;
 }
@@ -46,11 +48,15 @@ function writeToken(token: string | null) {
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const token = useSyncExternalStore(subscribeToToken, readToken, readTokenOnServer);
-  // The profile settings and the token they were loaded for. Settings loaded for another token
-  // (or none yet) don't count: while the current token's profile loads, isLoadingSettings is true.
-  const [settings, setSettings] = useState<{ token: string; hideScores: boolean } | null>(null);
+  // The profile settings (and email) and the token they were loaded for. Settings loaded for
+  // another token (or none yet) don't count: while the current token's profile loads,
+  // isLoadingSettings is true and email is null.
+  const [settings, setSettings] = useState<
+    { token: string; hideScores: boolean; email: string | null } | null
+  >(null);
   const settingsLoaded = token !== null && settings?.token === token;
   const hideScores = settingsLoaded ? settings.hideScores : false;
+  const email = settingsLoaded ? settings.email : null;
   const isLoadingSettings = token !== null && !settingsLoaded;
 
   const logout = useCallback(() => writeToken(null), []);
@@ -67,7 +73,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       .then(({ data, response }) => {
         if (!current) return;
         if (!response.ok || !data) return logout();
-        setSettings({ token, hideScores: data.hide_scores });
+        setSettings({ token, hideScores: data.hide_scores, email: data.email });
       })
       .catch(() => {
         if (current) logout();
@@ -79,10 +85,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   const setHideScores = async (value: boolean) => {
     if (!token) return;
-    setSettings({ token, hideScores: value }); // Optimistic update
+    // Optimistic update. It keeps this token's email, if its profile has loaded.
+    setSettings((s) => ({ token, hideScores: value, email: s?.token === token ? s.email : null }));
     // Undo only while the settings still belong to this token: by the time the request fails,
     // another user's settings may have loaded.
-    const revert = () => setSettings((s) => (s?.token === token ? { token, hideScores: !value } : s));
+    const revert = () => setSettings((s) => (s?.token === token ? { ...s, hideScores: !value } : s));
 
     try {
       const { response } = await api.PUT('/users/settings', {
@@ -104,7 +111,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const setToken = useCallback((newToken: string) => writeToken(newToken), []);
 
   return (
-    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, setHideScores, isLoadingSettings }}>
+    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, email, setHideScores, isLoadingSettings }}>
       {children}
     </UserContext.Provider>
   );

@@ -190,3 +190,30 @@ def test_sign_up_needs_12_characters(client_with_db, user_payload, password, sta
     assert response.status_code == status
     if status == 422:
         assert "password" in response.json()["detail"].lower()
+
+
+SIGN_UP_TIME = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
+
+
+@pytest.fixture
+def fixed_clock(fixed_utc_clock):
+    """POST /users reads `get_utc_clock`; this fixes it at SIGN_UP_TIME."""
+    return fixed_utc_clock(SIGN_UP_TIME)
+
+
+def test_sign_up_records_created_at(client_with_db, db_session, user_payload, fixed_clock):
+    """POST /users stores the sign-up time (issue #73), read back from the database.
+    SQLite drops the time zone, so a naive value read there is UTC."""
+    response = client_with_db.post("/users", json=user_payload())
+    assert response.status_code == 200
+
+    db_session.expire_all()
+    created_at = db_session.get(User, response.json()["id"]).created_at
+    assert created_at is not None
+    assert created_at.replace(tzinfo=created_at.tzinfo or UTC) == SIGN_UP_TIME
+
+
+def test_sign_up_response_does_not_include_created_at(client_with_db, user_payload, fixed_clock):
+    """The column is for the database only: the API's user profile is unchanged (#73)."""
+    response = client_with_db.post("/users", json=user_payload())
+    assert set(response.json()) == {"id", "email", "hide_scores"}
