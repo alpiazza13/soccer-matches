@@ -197,8 +197,9 @@ export default function Home() {
   return (
       <main className="max-w-4xl mx-auto p-8 bg-slate-50 min-h-screen">
 
-        <div className="flex justify-between items-end mb-8 border-b border-slate-200 pb-6">
-          <div>
+        <div className="flex justify-between items-end gap-4 mb-8 border-b border-slate-200 pb-6">
+          {/* min-w-0 lets this column shrink, so a long email is cut short rather than widening the row. */}
+          <div className="min-w-0">
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Matches</h1>
             {email && (
               <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>

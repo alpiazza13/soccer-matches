@@ -82,6 +82,31 @@ describe('UserContext', () => {
     expect(screen.getByTestId('token')).toHaveTextContent('none');
   });
 
+  it('a Hide Scores click before the profile loads shows no email until /users/me answers', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    localStorage.setItem('soccer_access_token', TOKEN);
+    server.use(
+      http.get(`${API}/users/me`, async () => {
+        await answered;
+        return HttpResponse.json({ id: 1, email: 'fan@example.com', hide_scores: false });
+      }),
+      http.put(`${API}/users/settings`, () => HttpResponse.json({ id: 1, email: 'fan@example.com', hide_scores: true })),
+    );
+    render(
+      <UserProvider>
+        <TokenProbe />
+        <HideScoresSwitch />
+      </UserProvider>,
+    );
+
+    await userEvent.click(screen.getByText('switch hide scores'));
+    expect(screen.getByTestId('email')).toHaveTextContent('none');
+
+    answer();
+    await waitFor(() => expect(screen.getByTestId('email')).toHaveTextContent('fan@example.com'));
+  });
+
   it("doesn't count one user's settings as another's", async () => {
     signIn({ hide_scores: true });
     renderProvider();
