@@ -102,7 +102,7 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description Delete the current user; their user_matches rows go with them (cascade).
+         * @description Delete the current user; their user_matches rows and icon go with them (cascade).
          */
         delete: operations["delete_user_users_me_delete"];
         options?: never;
@@ -125,6 +125,35 @@ export interface paths {
         put: operations["update_user_settings_users_settings_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Icon
+         * @description The current user's icon as a PNG data URL, or 404 if they haven't uploaded one.
+         */
+        get: operations["read_icon_users_me_icon_get"];
+        /**
+         * Upload Icon
+         * @description Set the current user's icon, replacing any earlier one. The body is a square PNG
+         *     (16-512 px a side, at most 100 KB) as a data URL; the browser crops and resizes it.
+         */
+        put: operations["upload_icon_users_me_icon_put"];
+        post?: never;
+        /**
+         * Delete Icon
+         * @description Remove the current user's icon, so they see no icon again. Succeeds when there is none.
+         */
+        delete: operations["delete_icon_users_me_icon_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -309,6 +338,30 @@ export interface components {
             detail: string;
         };
         /**
+         * IconResponse
+         * @description Result of `GET /users/me/icon`: the user's icon, ready for an `<img src>` or a tab icon.
+         */
+        IconResponse: {
+            /** Data Url */
+            data_url: string;
+        };
+        /**
+         * IconUpload
+         * @description Body of `PUT /users/me/icon`: the cropped icon as a PNG data URL.
+         *
+         *     The size and format checks are in app/services/user_icons.py (over 100 KB
+         *     gets 413 there). `max_length` only spares decoding a huge string: the JSON
+         *     body is already read by then, and what bounds its size (and memory) is
+         *     Lambda's 6 MB request payload limit.
+         */
+        IconUpload: {
+            /**
+             * Data Url
+             * @example data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACA...
+             */
+            data_url: string;
+        };
+        /**
          * MatchCountResponse
          * @description Result of `GET /matches/count` (#80): how many matches the list's filters give.
          */
@@ -454,6 +507,8 @@ export interface components {
             email: string;
             /** Hide Scores */
             hide_scores: boolean;
+            /** Has Custom Icon */
+            has_custom_icon: boolean;
         };
         /** UserSettingsUpdate */
         UserSettingsUpdate: {
@@ -693,6 +748,124 @@ export interface operations {
             };
             /** @description Validation Error */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    read_icon_users_me_icon_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IconResponse"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The user has no icon */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    upload_icon_users_me_icon_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IconUpload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The icon is larger than 100 KB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not a square PNG data URL */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    delete_icon_users_me_icon_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Missing, invalid or expired bearer token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

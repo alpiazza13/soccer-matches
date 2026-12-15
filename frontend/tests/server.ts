@@ -25,19 +25,33 @@ export function makeMatch(overrides: Partial<Match> = {}): Match {
 
 export const TOKEN = 'test-token';
 
+// A made-up icon as GET /users/me/icon returns it (the PNG signature, enough for a src).
+export const ICON_URL = 'data:image/png;base64,iVBORw0KGgo=';
+
 // A signed-in user: the token UserProvider finds in localStorage on mount, and the profile
-// GET /users/me returns for it (any other token gets a 401, like an expired one).
-export function signIn(profile: { hide_scores?: boolean; email?: string } = {}) {
+// GET /users/me returns for it (any other token gets a 401, like an expired one). With `icon`,
+// the profile says the user has one and GET /users/me/icon returns it.
+export function signIn(profile: { hide_scores?: boolean; email?: string; icon?: string } = {}) {
   localStorage.setItem('soccer_access_token', TOKEN);
+  const unauthorized = () =>
+    HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 });
+  const signedIn = (request: Request) => request.headers.get('Authorization') === `Bearer ${TOKEN}`;
   server.use(
     http.get(`${API}/users/me`, ({ request }) =>
-      request.headers.get('Authorization') === `Bearer ${TOKEN}`
+      signedIn(request)
         ? HttpResponse.json({
             id: 1,
             email: profile.email ?? 'fan@example.com',
             hide_scores: profile.hide_scores ?? false,
+            has_custom_icon: profile.icon !== undefined,
           })
-        : HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }),
+        : unauthorized(),
     ),
+    http.get(`${API}/users/me/icon`, ({ request }) => {
+      if (!signedIn(request)) return unauthorized();
+      return profile.icon
+        ? HttpResponse.json({ data_url: profile.icon })
+        : HttpResponse.json({ detail: 'No icon uploaded' }, { status: 404 });
+    }),
   );
 }

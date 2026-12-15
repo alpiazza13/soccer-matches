@@ -16,6 +16,11 @@ interface UserContextType {
   email: string | null;
   setHideScores: (value: boolean) => Promise<void>;
   isLoadingSettings: boolean;
+  // The icon the signed-in user uploaded, as a PNG data URL (GET /users/me/icon); null when
+  // they have none, while signed out, or while it loads. There is no default icon.
+  iconUrl: string | null;
+  // After an upload (the new data URL) or a reset (null): shows it without fetching it again.
+  setIconUrl: (url: string | null) => void;
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -58,6 +63,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const hideScores = settingsLoaded ? settings.hideScores : false;
   const email = settingsLoaded ? settings.email : null;
   const isLoadingSettings = token !== null && !settingsLoaded;
+  // The icon and the token it belongs to, like the settings: another token's icon is never shown.
+  const [icon, setIcon] = useState<{ token: string; url: string | null } | null>(null);
+  const iconUrl = token !== null && icon?.token === token ? icon.url : null;
 
   const logout = useCallback(() => writeToken(null), []);
   const signOutIfCurrent = useCallback((expired: string) => {
@@ -69,11 +77,22 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token) return;
     let current = true; // a later token (or unmount) makes this response stale
+    // A failed icon request leaves the page without an icon; it doesn't sign out (the profile
+    // request has just shown the token is good).
+    const loadIcon = () =>
+      api.GET('/users/me/icon', { headers: authHeader(token) })
+        .then(({ data }) => {
+          if (current && data) setIcon({ token, url: data.data_url });
+        })
+        .catch((error) => console.error('Failed to load the icon', error));
     api.GET('/users/me', { headers: authHeader(token) })
       .then(({ data, response }) => {
         if (!current) return;
         if (!response.ok || !data) return logout();
         setSettings({ token, hideScores: data.hide_scores, email: data.email });
+        // Only asked for when there is one. A backend from before the field has no
+        // has_custom_icon, which counts as no icon.
+        if (data.has_custom_icon) loadIcon();
       })
       .catch(() => {
         if (current) logout();
@@ -109,9 +128,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setToken = useCallback((newToken: string) => writeToken(newToken), []);
+  const setIconUrl = useCallback(
+    (url: string | null) => {
+      if (token) setIcon({ token, url });
+    },
+    [token],
+  );
 
   return (
-    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, email, setHideScores, isLoadingSettings }}>
+    <UserContext.Provider value={{ token, setToken, logout, signOutIfCurrent, hideScores, email, setHideScores, isLoadingSettings, iconUrl, setIconUrl }}>
       {children}
     </UserContext.Provider>
   );

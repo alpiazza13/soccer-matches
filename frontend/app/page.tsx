@@ -2,11 +2,11 @@
 
 import Image from 'next/image';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import appIcon from './icon.png';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
 import Select from '../components/Select';
+import IconControls from '../components/IconControls';
 import { Competition, Match, MatchSort, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
@@ -31,7 +31,7 @@ function usableDay(day: string): string {
 }
 
 export default function Home() {
-  const { token, logout, signOutIfCurrent, hideScores, setHideScores, email } = useUser();
+  const { token, logout, signOutIfCurrent, hideScores, setHideScores, email, iconUrl } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
@@ -305,15 +305,19 @@ export default function Home() {
             (#77). On a narrow window the controls wrap below the title instead of the title wrapping;
             a long email is still cut short (max-w-xs truncate). */}
         <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-400 pb-6">
-          {/* The tab icon (#77), large, in the margins on both sides of the header: absolute, so the
-              title and controls lay out as if it weren't there. Shown only on windows of 1400px and up:
-              the header is at most 1088px wide and each head needs 123px beside it, so on a narrower
-              window they would run off the edges and the right one would add a sideways scrollbar.
-              Imported so it gets a hashed,
-              long-cached URL; unoptimized because it is already small, so the page needs no image
-              optimiser. alt is empty because the title names the app. */}
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+          {/* The user's own icon (the one on their tab), large, in the margins on both sides of the
+              header; nothing until they upload one, since the app has no default icon. Absolute, so
+              the title and controls lay out as if it weren't there. Shown only on windows of 1400px
+              and up: the header is at most 1088px wide and each icon needs 123px beside it, so on a
+              narrower window they would run off the edges and the right one would add a sideways
+              scrollbar (#77). A data URL, so unoptimized (no image optimiser). alt is empty because
+              the title names the app. */}
+          {iconUrl && (
+            <>
+              <Image src={iconUrl} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+              <Image src={iconUrl} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+            </>
+          )}
           <div className="min-w-0">
             <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
             {email && (
@@ -362,6 +366,8 @@ export default function Home() {
               onUnauthorized={() => signOutIfCurrent(token)}
             />
             
+            <IconControls />
+
             <button 
               onClick={deleteAccount} 
               className="text-xs font-bold text-slate-600 hover:text-red-700 uppercase tracking-wider transition-colors"

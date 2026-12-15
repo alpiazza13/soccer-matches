@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import { UserProvider } from '../context/UserContext';
 import type { Match } from '../types/matches';
-import { API, makeMatch, server, signIn, TOKEN } from './server';
+import { API, ICON_URL, makeMatch, server, signIn, TOKEN } from './server';
 
 const MATCHES = [
   makeMatch({ external_id: 1, home_team: { external_id: 11, name: 'Alder Town', short_name: 'Alder', tla: 'ALD' } }),
@@ -76,27 +76,38 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
-  it('shows the app icon on both sides of the "Matches Queue" header (#77)', async () => {
-    signIn();
+  it("shows the user's own icon on both sides of the \"Matches Queue\" header", async () => {
+    signIn({ icon: ICON_URL });
     fakeBackend();
     const { container } = render(<UserProvider><Home /></UserProvider>);
 
     const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
     // Decorative (alt=""), so they have no accessible role; they are the page's only images.
+    await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(2));
     const images = [...container.querySelectorAll('img')];
-    expect(images).toHaveLength(2);
     const header = title.closest('div.relative');
     for (const image of images) {
-      expect(image.getAttribute('src')).toMatch(/icon.*\.png/);
+      expect(image).toHaveAttribute('src', ICON_URL);
       expect(image).toHaveAttribute('alt', '');
       expect(header).toContainElement(image);
-      // Only on windows wide enough for both, so neither adds a sideways scrollbar.
+      // Only on windows wide enough for both, so neither adds a sideways scrollbar (#77).
       expect(image).toHaveClass('hidden', 'min-[1400px]:block');
     }
     expect(images.map((image) => image.className)).toEqual([
       expect.stringContaining('right-full'),
       expect.stringContaining('left-full'),
     ]);
+  });
+
+  it('shows no icon in the header until the user uploads one (there is no default)', async () => {
+    signIn();
+    fakeBackend();
+    const { container } = render(<UserProvider><Home /></UserProvider>);
+
+    await screen.findByText('Signed in as fan@example.com');
+    expect(container.querySelectorAll('img')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Change Icon' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset Icon' })).not.toBeInTheDocument();
   });
 
   it('shows the signed-in email under the title, and not after signing out (#73)', async () => {
