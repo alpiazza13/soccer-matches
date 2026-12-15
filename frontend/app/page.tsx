@@ -377,8 +377,11 @@ export default function Home() {
         </div>
 
         <div className="max-w-4xl mx-auto">
-        <div className="flex flex-wrap items-center gap-6 mb-6">
-          <div className="flex items-center gap-2">
+        {/* Each label sits above its control, so the five filters fit on one line in the 896px
+            column (beside them they needed about 1066px); the search box takes the rest of the
+            line. On a narrow window they still wrap. */}
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3 mb-6">
+          <div className="flex flex-col gap-1">
             <label htmlFor="sort" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Sort
             </label>
@@ -393,7 +396,7 @@ export default function Home() {
           </div>
 
           {competitions && competitions.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-1">
               <label htmlFor="competition" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                 Competition
               </label>
@@ -412,7 +415,7 @@ export default function Home() {
 
           {/* A day picked after the other box's day moves that one along, so the range is never
               backwards (the backend would answer 422). min/max stop most such picks anyway. */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-1">
             <label htmlFor="dateFrom" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               From
             </label>
@@ -430,7 +433,7 @@ export default function Home() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-1">
             <label htmlFor="dateTo" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               To
             </label>
@@ -448,7 +451,7 @@ export default function Home() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-40 flex-1 flex-col gap-1">
             <label htmlFor="search" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Search teams
             </label>
@@ -459,7 +462,7 @@ export default function Home() {
               maxLength={50}
               placeholder="e.g. Chelsea"
               onChange={(e) => setSearchText(e.target.value)}
-              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+              className="w-full text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
             />
           </div>
         </div>
