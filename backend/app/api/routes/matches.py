@@ -99,6 +99,9 @@ def read_matches(
             status_code=422,
             detail="Invalid cursor: use before_* with sort=date_desc, after_* with sort=date_asc",
         )
+    if search is not None and "\x00" in search:
+        # Postgres's driver refuses a NUL in a string, which would be a 500; SQLite accepts it.
+        raise HTTPException(status_code=422, detail="Invalid search: must not contain NUL")
     try:
         stmt = matches_page_query(
             current_user.id,

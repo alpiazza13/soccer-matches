@@ -142,6 +142,15 @@ def test_a_search_longer_than_50_characters_is_422(client_with_db, session_test_
     assert ok.status_code == 200
 
 
+def test_a_search_with_a_nul_character_is_422(client_with_db, session_test_user):
+    """psycopg2 refuses NUL in a string: without the check this was a 500 on Postgres only."""
+    res = client_with_db.get(
+        "/matches", params={"search": "a\x00b"}, headers=session_test_user["headers"]
+    )
+    assert res.status_code == 422
+    assert res.json() == {"detail": "Invalid search: must not contain NUL"}
+
+
 def test_search_combines_with_competition(client_with_db, session_test_user, matches):
     headers = session_test_user["headers"]
     assert get_ids(client_with_db, headers, search="arsenal", competition_id=2021) == [1]
