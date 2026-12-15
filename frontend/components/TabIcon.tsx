@@ -3,9 +3,11 @@
 import { useEffect } from 'react';
 import { useUser } from '../context/UserContext';
 
-// The address the tab icon points at when there is no user icon. The app ships no icon, so it's
-// a 404, and a browser shows its generic page icon for an icon that fails to load.
-export const NO_ICON = '/favicon.ico';
+// The address the tab icon points at when there is no user icon: a path that never existed, so
+// it fails to load (a 404, or a page that isn't an image), and a browser shows its generic page
+// icon. Not /favicon.ico, where the app's head icon used to be: a browser may still have that
+// in its own icon cache and show it without asking the server.
+export const NO_ICON = '/no-icon.png';
 
 // Puts the signed-in user's own icon on the browser tab. Without one (signed out, none uploaded,
 // or after a reset) the browser shows its generic page icon. It's set after the page loads and
