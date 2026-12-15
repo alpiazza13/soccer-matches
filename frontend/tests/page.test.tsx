@@ -71,13 +71,13 @@ describe('match list page', () => {
     fakeBackend();
     render(<UserProvider><Home /></UserProvider>);
 
-    const line = await screen.findByText('fan@example.com');
-    expect(line.closest('p')).toHaveTextContent('Signed in as fan@example.com');
-    expect(line.closest('p')).toHaveAttribute('title', 'fan@example.com');
+    const line = await screen.findByText('Signed in as fan@example.com');
+    expect(line.tagName).toBe('P');
+    expect(line).toHaveAttribute('title', 'fan@example.com');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     await screen.findByText('Login or create an account to view your matches.');
-    expect(screen.queryByText('fan@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByText(/fan@example\.com/)).not.toBeInTheDocument();
   });
 
   it('signs out when loading matches returns 401', async () => {

@@ -172,7 +172,7 @@ export default function Home() {
 
   if (!token) {
       return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-slate-50">
+        <div className="flex flex-col items-center justify-center min-h-screen bg-sky-200">
           <div className="p-8 bg-white rounded-2xl shadow-xl border w-full max-w-md text-center">
             <h1 className="text-2xl font-bold mb-4">Welcome</h1>
             <p className="text-slate-500 mb-6 text-sm">Login or create an account to view your matches.</p>
@@ -217,7 +217,7 @@ export default function Home() {
   // The grey fills the whole window, like the sign-in screen; the list stays a centred,
   // readable column (max-w-4xl).
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-sky-200">
       <main className="max-w-6xl mx-auto p-8">
 
         {/* The header is as wide as the title and controls need, and at least as wide as the list below
@@ -233,10 +233,10 @@ export default function Home() {
           <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 h-30 w-30 -translate-y-1/2" />
           <div className="flex shrink-0 items-center gap-4">
             <div className="min-w-0">
-              <h1 className="whitespace-nowrap text-3xl font-bold text-slate-900 tracking-tight">Matches Queue</h1>
+              <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
               {email && (
                 <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
-                  Signed in as <span className="font-semibold text-slate-700">{email}</span>
+                  Signed in as {email}
                 </p>
               )}
             </div>
