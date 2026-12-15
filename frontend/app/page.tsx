@@ -239,8 +239,8 @@ export default function Home() {
     }
   };
 
-  // The grey fills the whole window, like the sign-in screen; the list stays a centred,
-  // readable column (max-w-4xl).
+  // The light blue fills the whole window, like the sign-in screen; the list stays a centred,
+  // readable column (max-w-4xl), and the header is as wide as it needs (see below).
   return (
     <div className="min-h-screen bg-sky-200">
       <main className="max-w-6xl mx-auto p-8">
@@ -256,15 +256,13 @@ export default function Home() {
               optimiser. alt is empty because the title names the app. */}
           <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 h-30 w-30 -translate-y-1/2" />
           <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 h-30 w-30 -translate-y-1/2" />
-          <div className="flex min-w-0 items-center gap-4">
-            <div className="min-w-0">
-              <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
-              {email && (
-                <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
-                  Signed in as {email}
-                </p>
-              )}
-            </div>
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
+            {email && (
+              <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
+                Signed in as {email}
+              </p>
+            )}
           </div>
           
           <div className="flex items-center gap-6">
@@ -345,7 +343,7 @@ export default function Home() {
                 id="competition"
                 value={competitionId ?? ''}
                 onChange={(e) => setCompetitionId(e.target.value === '' ? null : Number(e.target.value))}
-                >
+              >
                 <option value="">All competitions</option>
                 {competitions.map((c) => (
                   <option key={c.external_id} value={c.external_id}>{c.name}</option>
