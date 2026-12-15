@@ -249,9 +249,9 @@ export default function Home() {
                 id="hideScores"
                 checked={hideScores}
                 onChange={(e) => setHideScores(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
-              <label htmlFor="hideScores" className="text-sm font-medium text-slate-600 cursor-pointer">
+              <label htmlFor="hideScores" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer select-none">
                 Hide Scores
               </label>
             </div>
