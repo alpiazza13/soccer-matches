@@ -227,3 +227,16 @@ def test_a_date_whose_utc_time_is_out_of_range_is_422_not_500(
     res = client_with_db.get("/matches", params=params, headers=session_test_user["headers"])
     assert res.status_code == 422
     assert res.json() == {"detail": f"Invalid {name}: date out of range"}
+
+
+def test_utc_date_is_sent_as_utc_and_a_page_continues_from_it(
+    client_with_db, session_test_user, matches
+):
+    """The column holds naive UTC; the API says so with `Z` (#80), so a browser shows the real
+    local time (without it, `new Date()` read 15:00 UTC as 15:00 local). The frontend sends it
+    back as the cursor, which reads the `Z` as UTC."""
+    headers = session_test_user["headers"]
+    page = client_with_db.get("/matches", params={"limit": 2}, headers=headers).json()
+    assert [m["utc_date"] for m in page] == ["2026-03-05T15:00:00Z", "2026-03-04T15:00:00Z"]
+    cursor = {"before_utc_date": page[-1]["utc_date"], "before_match_id": page[-1]["external_id"]}
+    assert get_ids(client_with_db, headers, **cursor) == [3, 2, 1]

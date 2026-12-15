@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models import Competition, Match, Team
 
@@ -76,6 +76,14 @@ class MatchSchema(BaseModel):
     is_done: bool = False
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True, **RESPONSE_SCHEMA)
+
+    @field_validator("utc_date")
+    @classmethod
+    def _utc_date_is_utc(cls, value: datetime) -> datetime:
+        """The column holds naive UTC wall-clock time: say it's UTC, so the API sends
+        `2026-12-06T15:00:00Z`, not `2026-12-06T15:00:00`, which a browser reads as local time
+        (each card showed the UTC clock time; #80). An aware value (the sync's) is kept."""
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 class UserCreate(BaseModel):

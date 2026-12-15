@@ -242,7 +242,7 @@ describe('match list page', () => {
     expect(screen.queryByText('Team 20')).not.toBeInTheDocument();
     // Team 20 (external_id 120) kicks off at 15:06 UTC; the time goes back as the API sent it.
     expect(matchRequests.at(-1)).toBe(
-      'limit=20&hide_done=true&sort=date_desc&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+      'limit=20&hide_done=true&sort=date_desc&before_utc_date=2026-12-06T15%3A06%3A00Z&before_match_id=120',
     );
   });
 
@@ -279,7 +279,7 @@ describe('match list page', () => {
     }
     // Team 6 (external_id 106), the 20th oldest, kicks off at 15:20 UTC.
     expect(matchRequests.at(-1)).toBe(
-      'limit=20&hide_done=false&sort=date_asc&after_utc_date=2026-12-06T15%3A20%3A00&after_match_id=106',
+      'limit=20&hide_done=false&sort=date_asc&after_utc_date=2026-12-06T15%3A20%3A00Z&after_match_id=106',
     );
   });
 
@@ -559,7 +559,7 @@ describe('match list page', () => {
 
     expect(await screen.findByText('Team 25')).toBeInTheDocument();
     expect(matchRequests.at(-1)).toBe(
-      'limit=20&hide_done=false&sort=date_desc&search=team&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+      'limit=20&hide_done=false&sort=date_desc&search=team&before_utc_date=2026-12-06T15%3A06%3A00Z&before_match_id=120',
     );
   });
 
@@ -749,7 +749,7 @@ describe('match list page', () => {
 
     expect(await screen.findByText('Showing 25 of 25 matches')).toBeInTheDocument();
     expect(matchRequests.at(-1)).toBe(
-      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-06T05%3A00%3A00.000Z&before_utc_date=2026-12-06T15%3A06%3A00&before_match_id=120',
+      'limit=20&hide_done=false&sort=date_desc&date_from=2026-12-06T05%3A00%3A00.000Z&before_utc_date=2026-12-06T15%3A06%3A00Z&before_match_id=120',
     );
     // Load More doesn't count again: the total is the first page's.
     expect(countRequests.filter((q) => q.includes('date_from='))).toHaveLength(1);
@@ -877,7 +877,7 @@ function pagedBackend(count: number) {
     makeMatch({
       external_id: 100 + i + 1,
       // One minute apart, newest first: Team 1 kicks off last.
-      utc_date: new Date(Date.UTC(2026, 11, 6, 15, count - i)).toISOString().replace('.000Z', ''),
+      utc_date: new Date(Date.UTC(2026, 11, 6, 15, count - i)).toISOString().replace('.000Z', 'Z'), // as the API sends it (#80)
       home_team: { external_id: 500 + i, name: `Team ${i + 1}`, short_name: `Team ${i + 1}`, tla: 'TMX' },
     }),
   );
