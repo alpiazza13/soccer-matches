@@ -58,6 +58,12 @@ def read_matches(
     competition_id: int | None = Query(
         None, description="Only this competition's matches (its external_id)."
     ),
+    search: str | None = Query(
+        None,
+        max_length=50,
+        description="Only matches whose home or away team's name, short name or three-letter "
+        "code contains this text, ignoring case. Trimmed; empty means no search.",
+    ),
     before_utc_date: datetime | None = Query(
         None,
         description="date_desc only, with before_match_id: the utc_date of the last match "
@@ -101,6 +107,7 @@ def read_matches(
             after if ascending else before,
             ascending=ascending,
             competition_id=competition_id,
+            search=(search or "").strip() or None,
         )
 
         results = []
