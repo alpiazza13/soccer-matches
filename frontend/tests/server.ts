@@ -27,12 +27,16 @@ export const TOKEN = 'test-token';
 
 // A signed-in user: the token UserProvider finds in localStorage on mount, and the profile
 // GET /users/me returns for it (any other token gets a 401, like an expired one).
-export function signIn(profile: { hide_scores?: boolean } = {}) {
+export function signIn(profile: { hide_scores?: boolean; email?: string } = {}) {
   localStorage.setItem('soccer_access_token', TOKEN);
   server.use(
     http.get(`${API}/users/me`, ({ request }) =>
       request.headers.get('Authorization') === `Bearer ${TOKEN}`
-        ? HttpResponse.json({ id: 1, email: 'fan@example.com', hide_scores: profile.hide_scores ?? false })
+        ? HttpResponse.json({
+            id: 1,
+            email: profile.email ?? 'fan@example.com',
+            hide_scores: profile.hide_scores ?? false,
+          })
         : HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }),
     ),
   );

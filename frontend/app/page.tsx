@@ -9,7 +9,7 @@ import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
 
 export default function Home() {
-  const { token, logout, signOutIfCurrent, hideScores, setHideScores } = useUser();
+  const { token, logout, signOutIfCurrent, hideScores, setHideScores, email } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
@@ -200,6 +200,11 @@ export default function Home() {
         <div className="flex justify-between items-end mb-8 border-b border-slate-200 pb-6">
           <div>
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Matches</h1>
+            {email && (
+              <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
+                Signed in as <span className="font-semibold text-slate-700">{email}</span>
+              </p>
+            )}
           </div>
           
           <div className="flex items-center gap-6">
