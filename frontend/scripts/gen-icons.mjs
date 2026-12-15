@@ -4,6 +4,9 @@
 //   app/apple-icon.png 180 px, square on white (iPhone home screen; iOS fills transparency with black)
 // Next.js turns these files into <link rel="icon"> / <link rel="apple-touch-icon"> tags.
 //
+// sharp is an optional dependency of Next.js, normally in node_modules; if it's missing:
+//   npx -p sharp@0.34 node scripts/gen-icons.mjs <source.png>
+//
 // Usage, from frontend/: node scripts/gen-icons.mjs <source.png> [left top size]
 // The optional crop (in source pixels) picks the square to keep; the default fits
 // the 1000x1214 headshot the icons were made from.
