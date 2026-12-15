@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 import type { CropArea, IconShape } from '../lib/iconImage';
 
@@ -23,6 +23,14 @@ export default function IconCropper({ src, onSave, onCancel }: IconCropperProps)
   const [error, setError] = useState<string | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Focus moves into the pop-up when it opens (it's left on the file picker otherwise), so
+  // Escape closes it straight away and Tab starts inside it. After a tick, because the file
+  // input's own handling of the pick can still move focus back to itself.
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => cancelButton.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const save = async () => {
     if (!area) return;
@@ -106,6 +114,7 @@ export default function IconCropper({ src, onSave, onCancel }: IconCropperProps)
 
         <div className="mt-5 flex justify-end gap-3">
           <button
+            ref={cancelButton}
             type="button"
             onClick={onCancel}
             disabled={saving}

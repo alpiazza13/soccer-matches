@@ -48,8 +48,10 @@ export default function IconControls() {
         body: { data_url: dataUrl },
       });
       if (response.status === 401) {
+        // Usually unmounts the cropper. If another tab has signed in since, this token isn't
+        // current and nothing signs out, so the message keeps the cropper from staying on "Saving…".
         signOutIfCurrent(token);
-        return null;
+        return 'Your session has expired. Please sign in again.';
       }
       if (!response.ok) return errorDetail(error) ?? 'Could not save the icon';
     } catch (err) {

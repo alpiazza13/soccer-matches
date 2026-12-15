@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IconControls from '../components/IconControls';
-import TabIcon from '../components/TabIcon';
+import TabIcon, { NO_ICON } from '../components/TabIcon';
 import { UserProvider, useUser } from '../context/UserContext';
 import { TokenProbe } from './helpers';
 import { API, ICON_URL, server, signIn, TOKEN } from './server';
@@ -50,6 +50,8 @@ function renderControls() {
 }
 
 const tabIcon = () => document.head.querySelector<HTMLLinkElement>('link[rel="icon"]');
+// The link's href as written (not resolved against the page's address).
+const tabIconHref = () => tabIcon()?.getAttribute('href');
 
 async function pickPicture(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Change Icon' }));
@@ -59,18 +61,20 @@ async function pickPicture(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('tab icon', () => {
-  it("puts the user's icon on the tab, and takes it off on sign-out", async () => {
+  it("puts the user's icon on the tab, and points it at the missing default on sign-out", async () => {
     signIn({ icon: ICON_URL });
     renderControls();
 
     await waitFor(() => expect(tabIcon()).toHaveAttribute('href', ICON_URL));
-    expect(tabIcon()).toHaveAttribute('type', 'image/png');
 
     // Signing out in another tab: the same store change a sign-out here makes.
     localStorage.removeItem('soccer_access_token');
     window.dispatchEvent(new StorageEvent('storage'));
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('none'));
-    expect(tabIcon()).toBeNull();
+    // Not removed: a browser would keep showing a removed icon until the next page load. A 404
+    // makes it show its generic icon instead.
+    expect(tabIconHref()).toBe(NO_ICON);
+    expect(document.head.querySelectorAll('link[rel="icon"]')).toHaveLength(1);
   });
 
   it('leaves the tab without an icon, and never asks for one, when the user has none', async () => {
@@ -178,6 +182,19 @@ describe('changing the icon', () => {
     expect(document.head.querySelectorAll('link[rel="icon"]')).toHaveLength(1);
   });
 
+  it('focuses Cancel when the cropper opens, so Escape closes it at once', async () => {
+    const user = userEvent.setup();
+    signIn();
+    renderControls();
+
+    await pickPicture(user);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cropToPng).not.toHaveBeenCalled();
+  });
+
   it('Cancel closes the cropper without uploading', async () => {
     const user = userEvent.setup();
     signIn();
@@ -239,10 +256,33 @@ describe('changing the icon', () => {
 
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('none'));
   });
+
+  it("a 401 for a token that is no longer current doesn't leave the cropper on \"Saving…\"", async () => {
+    const user = userEvent.setup();
+    signIn();
+    let answer: () => void = () => {};
+    server.use(
+      http.put(`${API}/users/me/icon`, async () => {
+        await new Promise<void>((resolve) => { answer = resolve; });
+        return HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 });
+      }),
+    );
+    renderControls();
+
+    await pickPicture(user);
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
+    // Another tab signs in as someone else before the 401 arrives: nothing signs out here.
+    localStorage.setItem('soccer_access_token', 'newer-token');
+    answer();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired. Please sign in again.');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
 });
 
 describe('resetting the icon', () => {
-  it('removes the icon from the tab and hides "Reset Icon"', async () => {
+  it('takes the icon off the tab and hides "Reset Icon"', async () => {
     const user = userEvent.setup();
     let deleted = false;
     signIn({ icon: ICON_URL });
@@ -257,7 +297,7 @@ describe('resetting the icon', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reset Icon' }));
 
-    await waitFor(() => expect(tabIcon()).toBeNull());
+    await waitFor(() => expect(tabIconHref()).toBe(NO_ICON));
     expect(deleted).toBe(true);
     expect(screen.queryByRole('button', { name: 'Reset Icon' })).not.toBeInTheDocument();
   });
