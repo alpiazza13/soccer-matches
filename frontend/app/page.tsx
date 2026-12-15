@@ -9,7 +9,7 @@ import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
 
 export default function Home() {
-  const { token, logout, signOutIfCurrent, hideScores, setHideScores } = useUser();
+  const { token, logout, signOutIfCurrent, hideScores, setHideScores, email } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
@@ -236,12 +236,21 @@ export default function Home() {
     }
   };
 
+  // The grey fills the whole window, like the sign-in screen; the list stays a centred,
+  // readable column (max-w-4xl).
   return (
-      <main className="max-w-4xl mx-auto p-8 bg-slate-50 min-h-screen">
+    <div className="min-h-screen bg-slate-50">
+      <main className="max-w-4xl mx-auto p-8">
 
-        <div className="flex justify-between items-end mb-8 border-b border-slate-200 pb-6">
-          <div>
+        <div className="flex justify-between items-end gap-4 mb-8 border-b border-slate-200 pb-6">
+          {/* min-w-0 lets this column shrink, so a long email is cut short rather than widening the row. */}
+          <div className="min-w-0">
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Matches</h1>
+            {email && (
+              <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
+                Signed in as <span className="font-semibold text-slate-700">{email}</span>
+              </p>
+            )}
           </div>
           
           <div className="flex items-center gap-6">
@@ -265,9 +274,9 @@ export default function Home() {
                 id="hideScores"
                 checked={hideScores}
                 onChange={(e) => setHideScores(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
-              <label htmlFor="hideScores" className="text-sm font-medium text-slate-600 cursor-pointer">
+              <label htmlFor="hideScores" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer select-none">
                 Hide Scores
               </label>
             </div>
@@ -391,5 +400,6 @@ export default function Home() {
       )}
 
       </main>
+    </div>
     );
   }

@@ -9,13 +9,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import delete, func, select
 
-from app.main import app
 from app.models import LoginAttempt, User
 from app.services import login_attempts
 from app.services.login_attempts import LoginLimits, retry_after_seconds
 from app.utils.security import hash_password
-from app.utils.time_provider import get_utc_clock
-from tests.conftest import MockDatetimeProvider
 
 START = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
 UNKNOWN = "nobody-here@example.com"
@@ -23,11 +20,8 @@ LIMITS = LoginLimits(max_failures=5, window=timedelta(minutes=15))
 
 
 @pytest.fixture
-def clock():
-    provider = MockDatetimeProvider(START)
-    app.dependency_overrides[get_utc_clock] = lambda: provider
-    yield provider
-    app.dependency_overrides.pop(get_utc_clock, None)
+def clock(fixed_utc_clock):
+    return fixed_utc_clock(START)
 
 
 def login(client, email, password="wrong-password-123"):

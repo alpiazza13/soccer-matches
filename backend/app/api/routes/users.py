@@ -31,14 +31,21 @@ router = APIRouter(tags=["users"])
     response_model=UserResponse,
     responses={400: {"model": ErrorDetail, "description": "Email already registered"}},
 )
-def create_user(user: UserCreate, db: DbSession):
+def create_user(
+    user: UserCreate,
+    db: DbSession,
+    clock: Annotated[DatetimeProvider, Depends(get_utc_clock)],
+):
     """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash."""
+    # The sign-up time (users.created_at, #73) is stored but not returned: UserResponse omits it.
     existing = db.scalar(select(UserModel).where(UserModel.email == user.email))
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
     hashed_pwd = hash_password(user.password)
-    new_user = UserModel(email=user.email, hashed_password=hashed_pwd, is_active=True)
+    new_user = UserModel(
+        email=user.email, hashed_password=hashed_pwd, is_active=True, created_at=clock.now()
+    )
     db.add(new_user)
     try:
         db.commit()
