@@ -444,7 +444,7 @@ The types come from the backend: after a change to a route or a schema, `npm run
 
 ### Root layout
 
-`frontend/app/layout.tsx` loads Geist fonts, gives the body the app's `sky-200` (so a phone's overscroll bounce shows blue, not white), imports global CSS, sets the metadata (the tab title "Matches Queue" and a description), and wraps all pages in `UserProvider`.
+`frontend/app/layout.tsx` loads Geist fonts, imports global CSS (`app/globals.css`, whose `--background`, the body's colour, is the app's `sky-200`, so a phone's overscroll bounce shows blue, not white; it's set there because that unlayered `body` rule beats any Tailwind class on `<body>`), sets the metadata (the tab title "Matches Queue" and a description), and wraps all pages in `UserProvider`.
 
 ### User context
 
