@@ -24,8 +24,8 @@ const RETRY_STATUSES = new Set(['FAILED', 'PARTIAL']);
 
 // Only problems get a line; SUCCESS, IN_PROGRESS and an unknown status show nothing.
 const STATUS_WARNINGS: Record<string, { text: string; className: string }> = {
-  PARTIAL: { text: 'Last sync skipped some matches', className: 'text-amber-600' },
-  FAILED: { text: 'Last sync failed', className: 'text-red-600' },
+  PARTIAL: { text: 'Last sync skipped some matches', className: 'text-amber-800' },
+  FAILED: { text: 'Last sync failed', className: 'text-red-700' },
 };
 
 export default function RefreshButton({
@@ -157,7 +157,7 @@ export default function RefreshButton({
         </button>
         
         {lastSynced && (
-          <span className="text-[10px] text-slate-400 font-medium px-1">
+          <span className="text-[10px] text-slate-600 font-medium px-1">
             Last updated: {timeAgo}
           </span>
         )}

@@ -57,18 +57,41 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
+  it('shows the app icon on both sides of the "Matches Queue" header (#77)', async () => {
+    signIn();
+    fakeBackend();
+    const { container } = render(<UserProvider><Home /></UserProvider>);
+
+    const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
+    // Decorative (alt=""), so they have no accessible role; they are the page's only images.
+    const images = [...container.querySelectorAll('img')];
+    expect(images).toHaveLength(2);
+    const header = title.closest('div.relative');
+    for (const image of images) {
+      expect(image.getAttribute('src')).toMatch(/icon.*\.png/);
+      expect(image).toHaveAttribute('alt', '');
+      expect(header).toContainElement(image);
+      // Only on windows wide enough for both, so neither adds a sideways scrollbar.
+      expect(image).toHaveClass('hidden', 'min-[1400px]:block');
+    }
+    expect(images.map((image) => image.className)).toEqual([
+      expect.stringContaining('right-full'),
+      expect.stringContaining('left-full'),
+    ]);
+  });
+
   it('shows the signed-in email under the title, and not after signing out (#73)', async () => {
     signIn({ email: 'fan@example.com' });
     fakeBackend();
     render(<UserProvider><Home /></UserProvider>);
 
-    const line = await screen.findByText('fan@example.com');
-    expect(line.closest('p')).toHaveTextContent('Signed in as fan@example.com');
-    expect(line.closest('p')).toHaveAttribute('title', 'fan@example.com');
+    const line = await screen.findByText('Signed in as fan@example.com');
+    expect(line.tagName).toBe('P');
+    expect(line).toHaveAttribute('title', 'fan@example.com');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     await screen.findByText('Login or create an account to view your matches.');
-    expect(screen.queryByText('fan@example.com')).not.toBeInTheDocument();
+    expect(screen.queryByText(/fan@example\.com/)).not.toBeInTheDocument();
   });
 
   it('signs out when loading matches returns 401', async () => {

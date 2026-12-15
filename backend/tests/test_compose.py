@@ -20,6 +20,7 @@ FRONTEND_NOT_MOUNTED = {
     ".gitignore",
     ".nvmrc",
     "README.md",
+    "scripts",  # gen-icons.mjs, run on the host (#77)
     "package.json",
     "package-lock.json",
     "Dockerfile.dev",
