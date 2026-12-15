@@ -14,6 +14,16 @@ You should see `Test Files  4 passed` and `Tests  16 passed` (the counts grow wi
 
 To add a test, put a `*.test.tsx` file in `tests/` and declare the responses it needs with ``server.use(http.get(`${API}/…`, () => HttpResponse.json(…)))``. `tests/server.ts` has helpers: `makeMatch()` for a made-up match, `signIn()` for a signed-in user. How they work: CODEBASE §11, "Frontend tests".
 
+## Checking local times in another time zone
+
+Match cards show kick-off in the browser's time zone, and the From/To date filter uses the browser's local days (#80). In the UK in winter, local time and UTC are the same, so a mix-up between them doesn't show. To check in another zone without changing your Mac's clock, use Chrome's time-zone override:
+
+1. Open the app, then DevTools (⌥⌘I) → ⋮ → More tools → **Sensors**.
+2. Under **Location**, pick Tokyo (or choose "Other…" and set the time zone ID to `Asia/Tokyo`), then reload the page with DevTools still open.
+3. A match at 20:00 UTC should show the next day at 5:00 AM. Set From and To to that next day: the match should be in the list, and not when they are set to its UTC day.
+
+The override lasts only while DevTools is open in that tab.
+
 ## Regenerating the API types
 
 `frontend/types/api.ts` is generated from the backend's OpenAPI schema; don't edit it by hand. After any change to a backend route or to a schema in `backend/app/schemas.py`, from `frontend/`:
