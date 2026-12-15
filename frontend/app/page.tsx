@@ -323,7 +323,9 @@ export default function Home() {
             )}
           </div>
           
-          <div className="flex items-center gap-6">
+          {/* Wraps on a narrow window: on a phone the five controls are wider than the screen, and the
+              page scrolled sideways onto white. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
 
             <div className="flex items-center gap-2">
               <input

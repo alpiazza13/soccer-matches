@@ -26,7 +26,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        // The app's light blue on the body too, so the overscroll "bounce" on a phone (and anything
+        // wider than the screen) shows blue, not the body's white.
+        className={`${geistSans.variable} ${geistMono.variable} bg-sky-200 antialiased`}
       >
         <UserProvider>
           {children}
