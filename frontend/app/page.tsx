@@ -219,10 +219,11 @@ export default function Home() {
     <div className="min-h-screen bg-slate-50">
       <main className="max-w-6xl mx-auto p-8">
 
-        {/* The header is wider than the list below (max-w-6xl, the list max-w-4xl) so the title and the
-            controls fit on one line (#77). On a narrow window the controls wrap below the title
-            instead of the title wrapping; a long email is still cut short (max-w-xs truncate). */}
-        <div className="flex flex-wrap justify-between items-end gap-x-4 gap-y-4 mb-8 border-b border-slate-200 pb-6">
+        {/* The header is as wide as the title and controls need, and at least as wide as the list below
+            (max-w-4xl, 56rem), so the title stays on one line with a fixed gap before the controls
+            (#77). On a narrow window the controls wrap below the title instead of the title wrapping;
+            a long email is still cut short (max-w-xs truncate). */}
+        <div className="mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-10 gap-y-4 mb-8 border-b border-slate-200 pb-6">
           <div className="flex shrink-0 items-center gap-4">
             {/* The tab icon (#77), imported so it gets a hashed, long-cached URL; unoptimized because
                 it is already small, so the page needs no image optimiser. alt is empty because the
