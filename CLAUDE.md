@@ -34,7 +34,7 @@ Run from the repo root (the main folder or a worktree) unless noted. The Python 
 - API change (a route, its parameters, or a schema in `backend/app/schemas.py`) → run `npm run gen:api` in `frontend/` and commit `frontend/types/api.ts`. Frontend code calls the backend through `frontend/lib/api.ts`, never a bare `fetch`.
 - New backend logic gets pytest tests in `backend/tests/`. Mock the football API and use the existing fixtures.
 - New frontend behaviour gets tests in `frontend/tests/`, with the backend faked through MSW (`tests/server.ts`).
-- Update the docs **in the same change**: the affected sections of `docs/CODEBASE.md`, and the how-to docs under `docs/backend`, `docs/frontend` or `docs/hosting` if commands or setup changed.
+- Update the docs **in the same change**: the affected sections of `docs/CODEBASE.md`, and the how-to docs under `docs/backend`, `docs/frontend` or `docs/hosting` if commands or setup changed. A change that adds, replaces or drops a technology (a framework or notable library, a database or migration tool, an AWS or other hosted service, a CI, test or lint tool) also updates the **Tech stack** list in `README.md`.
 - A significant or hard-to-reverse decision gets a new ADR in `docs/adr/` (copy `0000-template.md`).
 - Add a line to `CHANGELOG.md`.
 - Nothing is pushed unreviewed. Before every push, an independent review runs over the unreviewed commits, following `.claude/agents/reviewer.md`.

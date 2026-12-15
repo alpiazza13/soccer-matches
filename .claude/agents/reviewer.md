@@ -54,7 +54,7 @@ Do not modify any files. Use the shell only for read-only commands: `git diff`, 
 - Run the backend tests (the command in CLAUDE.md, with its two variables), `npm run lint` (it must report 0 errors), `npm test` and `npx tsc --noEmit` in `frontend/`, and report the results.
 
 ### 7. Docs
-- `docs/CODEBASE.md` and any affected how-to docs are updated in the same change. `CHANGELOG.md` has an entry. A significant decision has an ADR in `docs/adr/`.
+- `docs/CODEBASE.md` and any affected how-to docs are updated in the same change. A technology added, replaced or dropped (a framework or notable library, a database or migration tool, a hosted service, a CI, test or lint tool) is reflected in `README.md`'s Tech stack list. `CHANGELOG.md` has an entry. A significant decision has an ADR in `docs/adr/`.
 
 ### 8. Proportion
 Look for more machinery than the change needs: options nobody asked for, abstractions with a single caller, handling for cases that can't happen, tests that only restate the implementation. Report these as **nit** only, each with a concrete simpler alternative, at most 3 per review. Finding none is normal; don't stretch for one. Never flag as overengineering the guards in §1–§3.
