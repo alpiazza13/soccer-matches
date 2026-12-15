@@ -27,3 +27,14 @@ It runs `scripts/gen-api-types.sh`, which imports the backend with `.env` loadin
 Then `npx tsc --noEmit`: an API change that breaks a frontend call shows up there. Commit `types/api.ts` with the backend change; CI regenerates it and fails if the committed file differs.
 
 The client that uses these types is `frontend/lib/api.ts` (CODEBASE §9, "API client and types"): call `api.GET('/matches', …)` and friends, not `fetch`.
+
+## Changing the app icon
+
+The tab icon is three files in `frontend/app/`: `favicon.ico` (16, 32 and 48 px), `icon.png` (192 px) and `apple-icon.png` (180 px, for an iPhone home screen), all built from one picture (#77). To change it, from `frontend/`:
+
+```sh
+node scripts/gen-icons.mjs ~/Downloads/new-picture.png              # default crop
+node scripts/gen-icons.mjs ~/Downloads/new-picture.png 190 140 620  # left, top, size of the square to keep
+```
+
+It uses `sharp` (installed with Next.js), so it needs no new package, and prints `Wrote app/favicon.ico, app/icon.png and app/apple-icon.png`. The default crop fits the 1000×1214 headshot used now; for another picture, pass the square around the part to keep. `favicon.ico` and `icon.png` are cut to a circle, and `apple-icon.png` stays square on white (iOS fills transparency with black). Open `app/icon.png` to check the crop, then `npm run dev` and look at the tab (browsers cache icons: a hard refresh, or a new private window, shows the new one). The tab title is `metadata.title` in `app/layout.tsx`.

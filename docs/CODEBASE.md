@@ -80,6 +80,7 @@ flowchart LR
 ### Frontend
 
 - `frontend/app/layout.tsx` defines the root layout, fonts, metadata, and `UserProvider`.
+- `frontend/app/favicon.ico`, `icon.png` and `apple-icon.png` are the app icon (#77); Next.js turns them into the `<link rel="icon">` and `<link rel="apple-touch-icon">` tags. `frontend/scripts/gen-icons.mjs` builds all three from one picture (how-to: `docs/frontend/local_testing.md`). There is no `frontend/public/` folder.
 - `frontend/app/page.tsx` implements the authenticated match-list screen and unauthenticated login screen.
 - `frontend/context/UserContext.tsx` owns the JWT and persisted score-visibility preference.
 - `frontend/components/UserLogin.tsx` implements login and account creation forms.
@@ -432,7 +433,7 @@ The types come from the backend: after a change to a route or a schema, `npm run
 
 ### Root layout
 
-`frontend/app/layout.tsx` loads Geist fonts, imports global CSS, sets default Create Next App metadata, and wraps all pages in `UserProvider`.
+`frontend/app/layout.tsx` loads Geist fonts, imports global CSS, sets the metadata (the tab title "Matches Queue" and a description), and wraps all pages in `UserProvider`.
 
 ### User context
 
@@ -556,6 +557,7 @@ CI (`.github/workflows/ci.yml`, `backend` job) installs `requirements-dev.txt`, 
 - `MatchCard.test.tsx` covers the competition's full name (no tooltip), the optimistic tick (the box is ticked while the request is held, and posts `is_done=true` to `/matches/<external_id>/status`), the revert on a `500`, the revert and sign-out on a `401`, a revealed score hidden again when "Hide Scores" is turned back on, and the full team name shown and used in the label when the short name is missing.
 - `UserLogin.test.tsx` covers sign-up (`POST /users`, then `POST /token` as a form, then `GET /users/me`, ending signed in), the user's "Hide Scores" setting loaded after sign-in, and a `422` `detail` shown with the user still signed out.
 - `UserContext.test.tsx` covers a saved token kept with `hide_scores` loaded, a `401` from `/users/me` signing out, no request without a saved token, another tab signing out, a second user's settings not mixed with the first's while they load, and a failed settings save for the previous token neither overwriting the next user's settings nor signing them out.
+- `layout.test.ts` covers the root layout's metadata: the tab title is "Matches Queue", not the starter's (#77). It stubs `next/font/google`, which only works inside Next.js's compiler.
 - `api.test.ts` covers `errorDetail`: a string `detail` returned; `undefined` for a non-string `detail` (FastAPI's default list), a body without `detail`, a text body, `undefined` and `null`.
 - `RefreshButton.test.tsx` covers what the button says for each sync status (#50): "Data Up to Date" only after `SUCCESS`, "Retry in N min" after `FAILED` or `PARTIAL` (with the warning line), "Retry shortly", "Syncing..." for `IN_PROGRESS`, and pressable again once not fresh; and pressing it: the message of a partial sync shown with the bearer token sent, a `500`'s `detail` shown, a non-JSON `502` shown as "Sync failed", each followed by the reload callback.
 - `page.test.tsx` covers "Hide Completed": one `GET /matches?hide_done=true`, the done match hidden, and a match ticked done while it's on disappearing at once; and paging (#48), with a fake backend that pages by cursor: ticking a match and pressing Load More skips none, and Load More sends the last fetched match as the cursor (here one ticked and hidden since); sorting and filtering (#54): "Oldest first" sends one `GET /matches` with `sort=date_asc` and shows the oldest match first, Load More oldest first sends an `after_*` cursor and skips none, a picked competition is sent as `competition_id` and "All competitions" drops it, and a failed `GET /competitions` leaves the filter out while the matches still load; a late answer for the previous competition doesn't replace the list, a late newest-first Load More isn't appended after a switch to oldest first (and Load More is enabled again), and signing out resets the sort and competition for the next sign-in; Load More itself (#67): with Hide Completed on, ticking every loaded match keeps it and it loads the next page, a `500` or a network error keeps the list and shows the error and a retry works, a sort change clears the error, a `401` signs out, and it is hidden after a short last page and with a short first page. Each page test's fake backend answers `GET /competitions`, since a request without a handler fails the test.
