@@ -217,17 +217,19 @@ export default function Home() {
   // readable column (max-w-4xl).
   return (
     <div className="min-h-screen bg-slate-50">
-      <main className="max-w-4xl mx-auto p-8">
+      <main className="max-w-6xl mx-auto p-8">
 
-        <div className="flex justify-between items-end gap-4 mb-8 border-b border-slate-200 pb-6">
-          {/* min-w-0 lets this column shrink, so a long email is cut short rather than widening the row. */}
-          <div className="flex min-w-0 items-center gap-3">
+        {/* The header is wider than the list below (max-w-6xl, the list max-w-4xl) so the title and the
+            controls fit on one line (#77). On a narrow window the controls wrap below the title
+            instead of the title wrapping; a long email is still cut short (max-w-xs truncate). */}
+        <div className="flex flex-wrap justify-between items-end gap-x-4 gap-y-4 mb-8 border-b border-slate-200 pb-6">
+          <div className="flex shrink-0 items-center gap-4">
             {/* The tab icon (#77), imported so it gets a hashed, long-cached URL; unoptimized because
                 it is already small, so the page needs no image optimiser. alt is empty because the
                 title beside it names the app. */}
-            <Image src={appIcon} alt="" width={44} height={44} unoptimized className="h-11 w-11 shrink-0" />
+            <Image src={appIcon} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Matches Queue</h1>
+              <h1 className="whitespace-nowrap text-3xl font-bold text-slate-900 tracking-tight">Matches Queue</h1>
               {email && (
                 <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
                   Signed in as <span className="font-semibold text-slate-700">{email}</span>
@@ -288,7 +290,8 @@ export default function Home() {
             </button>
           </div>
         </div>
-        
+
+        <div className="max-w-4xl mx-auto">
         <div className="flex flex-wrap items-center gap-6 mb-6">
           <div className="flex items-center gap-2">
             <label htmlFor="sort" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -360,6 +363,7 @@ export default function Home() {
           )}
         </div>
       )}
+        </div>
 
       </main>
     </div>
