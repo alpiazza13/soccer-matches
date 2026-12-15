@@ -19,11 +19,12 @@ function renderCard(onToggle = vi.fn()) {
 }
 
 describe('MatchCard', () => {
-  it("shows the competition's code, with its full name as the tooltip (#54)", async () => {
+  it("shows the competition's full name, with no tooltip", async () => {
     renderCard();
     await waitFor(() => expect(screen.getByTestId('token')).toHaveTextContent('test-token'));
 
-    expect(screen.getByText('EXL')).toHaveAttribute('title', 'Example League');
+    expect(screen.getByText('Example League')).not.toHaveAttribute('title');
+    expect(screen.queryByText('EXL')).not.toBeInTheDocument();
   });
 
   it('ticks the box before the server answers, and posts the new status by external_id', async () => {

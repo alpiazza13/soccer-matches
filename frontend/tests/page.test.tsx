@@ -364,6 +364,103 @@ describe('match list page', () => {
     expect(screen.getByLabelText('Sort')).toHaveValue('date_desc');
   });
 
+  it('with "Hide Completed" on, ticking every loaded match keeps Load More, which loads the next page (#67)', async () => {
+    signIn();
+    pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await userEvent.click(await screen.findByLabelText('Hide Completed'));
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+
+    for (let n = 1; n <= 20; n++) {
+      await userEvent.click(screen.getByLabelText(`Mark Team ${n} vs Eastfield as done`));
+    }
+    expect(screen.queryAllByLabelText(/^Mark Team/)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    for (let n = 21; n <= 25; n++) {
+      expect(await screen.findByText(`Team ${n}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Team 1')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a 500', () => HttpResponse.json({ detail: 'Internal Server Error' }, { status: 500 })],
+    ['a network error', () => HttpResponse.error()],
+  ])('a Load More that fails with %s keeps the list, shows an error, and a retry works (#67)', async (_, failure) => {
+    signIn();
+    pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.use(http.get(`${API}/matches`, failure, { once: true }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load more matches. Try again.");
+    expect(screen.getAllByLabelText(/^Mark Team/)).toHaveLength(20);
+    expect(screen.getByText('Team 1')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Mark Team/)).toHaveLength(25);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a Load More error goes away when the sort changes', async () => {
+    signIn();
+    pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.use(http.get(`${API}/matches`, () => HttpResponse.error(), { once: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await screen.findByRole('alert');
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
+
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('signs out when Load More returns 401', async () => {
+    signIn();
+    pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+    server.use(
+      http.get(`${API}/matches`, () =>
+        HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 }), { once: true },
+      ),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByText('Login or create an account to view your matches.')).toBeInTheDocument();
+    expect(localStorage.getItem('soccer_access_token')).toBeNull();
+  });
+
+  it('hides Load More after a short last page (#67)', async () => {
+    signIn();
+    pagedBackend(25);
+    render(<UserProvider><Home /></UserProvider>);
+    await waitFor(() => expect(screen.getByText('Team 20')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    expect(await screen.findByText('Team 25')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
+  });
+
+  it('shows no Load More when the first page is short', async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+
+    expect(await screen.findByText('Cedar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
+  });
+
   it('signs out when deleting the account returns 401', async () => {
     signIn();
     fakeBackend();
