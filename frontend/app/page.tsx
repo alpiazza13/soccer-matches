@@ -23,10 +23,11 @@ function localDayStart(day: string, addDays = 0): string {
   return start.toISOString();
 }
 
-// A date box's value is used only once it is a whole date from 1900 on: typing a year digit by
-// digit passes through 0002, 0020 and 0202, and each would otherwise send a request.
+// A date box's value is used only once it is a whole date from 1900 to 9998: typing a year digit
+// by digit passes through 0002, 0020 and 0202, and each would otherwise send a request; and the
+// day after a "To" in 9999 would be year 10000, which the backend can't read.
 function usableDay(day: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= '1900' ? day : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= '1900' && day < '9999' ? day : '';
 }
 
 export default function Home() {
@@ -463,7 +464,9 @@ export default function Home() {
           </div>
         </div>
 
-        {shownTotal !== null && matches.length > 0 && (
+        {/* loadedSearch is null while a first page loads: the old list's length mustn't show over
+            the new filters' total ("Showing 20 of 3") if the count answers first. */}
+        {shownTotal !== null && loadedSearch !== null && matches.length > 0 && (
           <p className="mb-3 text-xs font-medium text-slate-600">
             Showing {visibleMatches.length} of {shownTotal} {shownTotal === 1 ? 'match' : 'matches'}
           </p>

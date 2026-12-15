@@ -797,6 +797,28 @@ describe('match list page', () => {
     expect(screen.queryByText(/of 99/)).not.toBeInTheDocument();
   });
 
+  it("while a new first page loads, the old list's length isn't shown over the new total (#80)", async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    await screen.findByText('Showing 3 of 3 matches');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get(`${API}/matches`, async () => {
+      await held;
+      return HttpResponse.json([MATCHES[2]]);
+    }));
+
+    await userEvent.type(screen.getByLabelText('Search teams'), 'cedar');
+    // The count (1) has answered; the list is held.
+    await waitFor(() => expect(countRequests.at(-1)).toContain('search=cedar'));
+    await delay(50);
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText('Showing 1 of 1 match')).toBeInTheDocument();
+  });
+
   it('a failed count leaves the line out, and the list still loads (#80)', async () => {
     signIn();
     fakeBackend();
