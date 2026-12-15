@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AccountMenu from '../components/AccountMenu';
 import { UserProvider } from '../context/UserContext';
 import { TokenProbe } from './helpers';
-import { ICON_URL, signIn } from './server';
+import { http, HttpResponse } from 'msw';
+import { API, ICON_URL, server, signIn } from './server';
 
 // jsdom can't load pictures, so the cropper is a stand-in (see IconControls.test.tsx).
 vi.mock('react-easy-crop', () => ({
@@ -105,7 +106,8 @@ describe('account menu', () => {
     const button = await menuButton();
     await user.click(button);
     await user.click(screen.getByRole('button', { name: 'Delete Account' }));
-    expect(onDeleteAccount).toHaveBeenCalledOnce();
+    // After the menu has closed, so the page's confirm() isn't drawn over an open menu.
+    await waitFor(() => expect(onDeleteAccount).toHaveBeenCalledOnce());
     expect(button).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -122,5 +124,33 @@ describe('account menu', () => {
 
     // The menu's panel is hidden now; the cropper is drawn outside it, so it shows anyway.
     expect(await screen.findByRole('dialog', { name: 'Choose your icon' })).toBeVisible();
+  });
+
+  it('after Reset Icon, focus moves to Add Icon, and a failed reset is forgotten when the menu reopens', async () => {
+    const user = userEvent.setup();
+    signIn({ icon: ICON_URL });
+    let fail = true;
+    server.use(
+      http.delete(`${API}/users/me/icon`, () =>
+        fail
+          ? HttpResponse.json({ detail: 'Database unavailable' }, { status: 503 })
+          : HttpResponse.json({ id: 1, email: 'fan@example.com', hide_scores: false, has_custom_icon: false }),
+      ),
+    );
+    renderMenu();
+
+    const button = await menuButton();
+    await user.click(button);
+    await user.click(await screen.findByRole('button', { name: 'Reset Icon' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database unavailable');
+
+    await user.click(button); // close
+    await user.click(button); // reopen
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Reset Icon' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Icon' })).toHaveFocus());
+    expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 });

@@ -18,15 +18,21 @@ interface IconControlsProps {
   buttonClassName?: string;
   // Called when Add/Change Icon is pressed, before the file picker opens (the menu closes).
   onChoose?: () => void;
+  // Changes each time the account menu opens: a reset error from an earlier opening isn't shown.
+  session?: number;
 }
 
-export default function IconControls({ buttonClassName = buttonClass, onChoose }: IconControlsProps = {}) {
+export default function IconControls({ buttonClassName = buttonClass, onChoose, session = 0 }: IconControlsProps = {}) {
   const { token, iconUrl, setIconUrl, signOutIfCurrent } = useUser();
   const fileInput = useRef<HTMLInputElement>(null);
   // The picked picture as an object URL while the cropper is open.
   const [source, setSource] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
+  // The reset error and the menu opening it happened in (see `session`).
+  const [resetFailure, setResetFailure] = useState<{ message: string; session: number } | null>(null);
+  const resetError = resetFailure?.session === session ? resetFailure.message : null;
+  const setResetError = (message: string | null) => setResetFailure(message ? { message, session } : null);
+  const chooseButton = useRef<HTMLButtonElement>(null);
 
   // Frees the picked picture's memory once the cropper closes.
   useEffect(() => {
@@ -78,7 +84,11 @@ export default function IconControls({ buttonClassName = buttonClass, onChoose }
     try {
       const { error, response } = await api.DELETE('/users/me/icon', { headers: authHeader(token) });
       if (response.status === 401) signOutIfCurrent(token);
-      else if (response.ok) setIconUrl(null);
+      else if (response.ok) {
+        setIconUrl(null);
+        // Reset Icon disappears with the icon: keep keyboard focus in the menu, on Add Icon.
+        chooseButton.current?.focus();
+      }
       else setResetError(errorDetail(error) ?? 'Could not reset the icon');
     } catch (err) {
       console.error('Icon reset failed', err);
@@ -91,6 +101,7 @@ export default function IconControls({ buttonClassName = buttonClass, onChoose }
   return (
     <>
       <button
+        ref={chooseButton}
         type="button"
         onClick={() => {
           onChoose?.();
