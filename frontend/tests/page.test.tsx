@@ -45,18 +45,25 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
-  it('shows the app icon beside the "Matches Queue" title (#77)', async () => {
+  it('shows the app icon on both sides of the "Matches Queue" header (#77)', async () => {
     signIn();
     fakeBackend();
     const { container } = render(<UserProvider><Home /></UserProvider>);
 
     const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
-    // Decorative (alt=""), so it has no accessible role; it is the page's only image.
-    const images = container.querySelectorAll('img');
-    expect(images).toHaveLength(1);
-    expect(images[0].getAttribute('src')).toMatch(/icon.*\.png/);
-    expect(images[0]).toHaveAttribute('alt', '');
-    expect(title.closest('div.flex')).toContainElement(images[0]);
+    // Decorative (alt=""), so they have no accessible role; they are the page's only images.
+    const images = [...container.querySelectorAll('img')];
+    expect(images).toHaveLength(2);
+    const header = title.closest('div.relative');
+    for (const image of images) {
+      expect(image.getAttribute('src')).toMatch(/icon.*\.png/);
+      expect(image).toHaveAttribute('alt', '');
+      expect(header).toContainElement(image);
+    }
+    expect(images.map((image) => image.className)).toEqual([
+      expect.stringContaining('right-full'),
+      expect.stringContaining('left-full'),
+    ]);
   });
 
   it('shows the signed-in email under the title, and not after signing out (#73)', async () => {

@@ -223,12 +223,14 @@ export default function Home() {
             (max-w-4xl, 56rem), so the title stays on one line with a fixed gap (24px) before the controls
             (#77). On a narrow window the controls wrap below the title instead of the title wrapping;
             a long email is still cut short (max-w-xs truncate). */}
-        <div className="mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-200 pb-6">
+        <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-200 pb-6">
+          {/* The tab icon (#77), large, in the margins on both sides of the header: absolute, so the
+              title and controls lay out as if it weren't there. Imported so it gets a hashed,
+              long-cached URL; unoptimized because it is already small, so the page needs no image
+              optimiser. alt is empty because the title names the app. */}
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 h-30 w-30 -translate-y-1/2" />
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 h-30 w-30 -translate-y-1/2" />
           <div className="flex shrink-0 items-center gap-4">
-            {/* The tab icon (#77), imported so it gets a hashed, long-cached URL; unoptimized because
-                it is already small, so the page needs no image optimiser. alt is empty because the
-                title beside it names the app. */}
-            <Image src={appIcon} alt="" width={56} height={56} unoptimized className="h-14 w-14 shrink-0" />
             <div className="min-w-0">
               <h1 className="whitespace-nowrap text-3xl font-bold text-slate-900 tracking-tight">Matches Queue</h1>
               {email && (
