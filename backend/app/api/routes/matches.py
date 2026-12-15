@@ -28,11 +28,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["matches"])
 
 
-def _naive_utc(value: datetime) -> datetime:
-    """The column holds naive UTC; an aware value would be compared in the session's zone."""
+def _naive_utc(name: str, value: datetime) -> datetime:
+    """The column holds naive UTC; an aware value would be compared in the session's zone.
+
+    `422` for an aware value whose UTC time falls outside the years 1 to 9999 (e.g.
+    `0001-01-01T00:00:00+05:00`), which `astimezone` can't represent: it would otherwise be a 500.
+    """
     if value.tzinfo is None:
         return value
-    return value.astimezone(UTC).replace(tzinfo=None)
+    try:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    except OverflowError:
+        raise HTTPException(status_code=422, detail=f"Invalid {name}: date out of range") from None
 
 
 def _cursor(
@@ -46,7 +53,7 @@ def _cursor(
         )
     if utc_date is None or match_id is None:
         return None
-    return (_naive_utc(utc_date), match_id)
+    return (_naive_utc(f"{name}_utc_date", utc_date), match_id)
 
 
 @dataclass(frozen=True)
@@ -86,8 +93,8 @@ def match_filters(
     if search is not None and "\x00" in search:
         # Postgres's driver refuses a NUL in a string, which would be a 500; SQLite accepts it.
         raise HTTPException(status_code=422, detail="Invalid search: must not contain NUL")
-    start = None if date_from is None else _naive_utc(date_from)
-    end = None if date_to is None else _naive_utc(date_to)
+    start = None if date_from is None else _naive_utc("date_from", date_from)
+    end = None if date_to is None else _naive_utc("date_to", date_to)
     if start is not None and end is not None and start >= end:
         raise HTTPException(
             status_code=422,

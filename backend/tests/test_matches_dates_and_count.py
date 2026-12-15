@@ -208,3 +208,22 @@ def test_the_count_refuses_what_the_list_refuses(client_with_db, session_test_us
 
 def test_the_count_of_an_empty_table_is_zero(client_with_db, session_test_user):
     assert get_count(client_with_db, session_test_user["headers"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("params", "name"),
+    [
+        ({"date_from": "0001-01-01T00:00:00+05:00"}, "date_from"),
+        ({"date_to": "9999-12-31T23:00:00-05:00"}, "date_to"),
+        (
+            {"before_utc_date": "0001-01-01T00:00:00+05:00", "before_match_id": 1},
+            "before_utc_date",
+        ),
+    ],
+)
+def test_a_date_whose_utc_time_is_out_of_range_is_422_not_500(
+    client_with_db, session_test_user, params, name
+):
+    res = client_with_db.get("/matches", params=params, headers=session_test_user["headers"])
+    assert res.status_code == 422
+    assert res.json() == {"detail": f"Invalid {name}: date out of range"}
