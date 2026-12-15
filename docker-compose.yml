@@ -97,7 +97,6 @@ services:
       - ./frontend/context:/app/context
       - ./frontend/lib:/app/lib
       - ./frontend/types:/app/types
-      - ./frontend/public:/app/public
       - ./frontend/next.config.ts:/app/next.config.ts:ro
       - ./frontend/tsconfig.json:/app/tsconfig.json:ro
       - ./frontend/postcss.config.mjs:/app/postcss.config.mjs:ro
