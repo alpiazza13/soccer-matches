@@ -19,7 +19,8 @@ UNIQUE_USER_MATCH = "aa4f28ec7f28"
 LOGIN_ATTEMPTS = "b7e3c9d2a4f1"
 ID_SEQUENCES = "48b3ee4b29cf"
 USERS_CREATED_AT = "e4a7c2b9f031"
-HEAD = USERS_CREATED_AT
+USER_ICONS = "d73c2bf2ee28"
+HEAD = USER_ICONS
 
 
 def alembic(db_url: str, *args: str) -> str:
@@ -277,6 +278,46 @@ def test_users_created_at_migration_keeps_existing_users_null(migrations_db_url)
         emails = conn.execute(text("SELECT email FROM users ORDER BY email")).scalars().all()
     engine.dispose()
     assert emails == ["new@example.com", "old@example.com"]
+
+    alembic(migrations_db_url, "upgrade", "head")
+    assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"
+
+
+def test_user_icons_migration_creates_and_drops_the_table(migrations_db_url):
+    """The table holds one icon per user and goes with the user in the database itself
+    (`ON DELETE CASCADE`, checked on Postgres; SQLite doesn't enforce foreign keys by
+    default). The downgrade drops it and keeps the users."""
+    alembic(migrations_db_url, "upgrade", USERS_CREATED_AT)
+    engine = create_engine(migrations_db_url)
+    assert "user_icons" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+    alembic(migrations_db_url, "upgrade", USER_ICONS)
+    engine = create_engine(migrations_db_url)
+    with engine.begin() as conn:
+        user_id = conn.execute(
+            text(
+                "INSERT INTO users (email, hashed_password, is_active, is_verified, hide_scores) "
+                "VALUES ('icon@example.com', 'x', true, false, false) RETURNING id"
+            )
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO user_icons (user_id, png, updated_at) "
+                "VALUES (:id, :png, '2026-12-15 09:00:00+00:00')"
+            ),
+            {"id": user_id, "png": b"\x89PNG"},
+        )
+        assert bytes(conn.execute(text("SELECT png FROM user_icons")).scalar_one()) == b"\x89PNG"
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+            assert conn.execute(text("SELECT count(*) FROM user_icons")).scalar_one() == 0
+    engine.dispose()
+
+    alembic(migrations_db_url, "downgrade", USERS_CREATED_AT)
+    engine = create_engine(migrations_db_url)
+    assert "user_icons" not in inspect(engine).get_table_names()
+    engine.dispose()
 
     alembic(migrations_db_url, "upgrade", "head")
     assert alembic(migrations_db_url, "current").strip() == f"{HEAD} (head)"

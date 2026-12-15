@@ -48,6 +48,13 @@ docker compose exec db psql -U postgres -d matches -c "SELECT email, ip, attempt
 docker compose exec db psql -U postgres -d matches -c "DELETE FROM login_attempts"                            # unlock everyone
 ```
 
+**Watch the icons in the database** (`user_icons`, CODEBASE §4). One line per account; the icon columns are empty when it has none. `fingerprint` is a short hash of the image, so a new upload shows up as a new value on the same line (overwritten in place), Reset Icon empties the line's icon columns, and Delete Account removes the line:
+```
+docker compose exec db psql -U postgres -d matches -c "SELECT u.id, u.email, i.updated_at, length(i.png) AS bytes, left(md5(i.png), 8) AS fingerprint FROM users u LEFT JOIN user_icons i ON i.user_id = u.id ORDER BY u.id"
+docker compose exec db psql -U postgres -d matches -c "SELECT count(*) FROM user_icons"   # at most one per account
+```
+Add `-c '\watch 2'` after the first command's query to re-run it every 2 seconds while you click (Ctrl-C stops it). A database app (TablePlus, Postico, DBeaver) works too: host `localhost`, port `5434`, user and password `postgres`, database `matches`.
+
 **Tests against it.** Use the usual test command with the Compose Postgres; the tests create and use their own `test_<branch>` database there, never `matches`:
 ```
 cd backend && PYTHON_DOTENV_DISABLED=1 DATABASE_URL=sqlite:// SECRET_KEY='test-only-not-a-secret-32-bytes!' TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/test ../venv/bin/python -m pytest -q

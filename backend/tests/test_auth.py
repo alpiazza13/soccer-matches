@@ -216,4 +216,4 @@ def test_sign_up_records_created_at(client_with_db, db_session, user_payload, fi
 def test_sign_up_response_does_not_include_created_at(client_with_db, user_payload, fixed_clock):
     """The column is for the database only: the API's user profile is unchanged (#73)."""
     response = client_with_db.post("/users", json=user_payload())
-    assert set(response.json()) == {"id", "email", "hide_scores"}
+    assert set(response.json()) == {"id", "email", "hide_scores", "has_custom_icon"}

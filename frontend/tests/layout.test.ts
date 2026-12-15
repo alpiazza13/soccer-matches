@@ -12,4 +12,11 @@ describe('root layout metadata', () => {
     expect(metadata.title).toBe('Matches Queue');
     expect(metadata.description).not.toMatch(/create next app/i);
   });
+
+  it('links every page to an icon that never existed, so the tab never shows the old head', async () => {
+    const { metadata } = await import('../app/layout');
+    const { NO_ICON } = await import('../lib/noIcon');
+    expect(metadata.icons).toEqual({ icon: NO_ICON });
+    expect(NO_ICON).not.toBe('/favicon.ico');
+  });
 });

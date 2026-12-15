@@ -2,11 +2,11 @@
 
 import Image from 'next/image';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import appIcon from './icon.png';
 import MatchCard from '../components/MatchCard';
 import UserLogin from '../components/UserLogin';
 import RefreshButton from '../components/RefreshButton';
 import Select from '../components/Select';
+import AccountMenu from '../components/AccountMenu';
 import { Competition, Match, MatchSort, SyncStatus } from '../types/matches';
 import { useUser } from '../context/UserContext';
 import { api, authHeader, errorDetail } from '../lib/api';
@@ -31,7 +31,7 @@ function usableDay(day: string): string {
 }
 
 export default function Home() {
-  const { token, logout, signOutIfCurrent, hideScores, setHideScores, email } = useUser();
+  const { token, logout, signOutIfCurrent, hideScores, setHideScores, iconUrl } = useUser();
   const [matches, setMatches] = useState<Match[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMatchesLoading, setIsMatchesLoading] = useState(false);
@@ -301,27 +301,27 @@ export default function Home() {
       <main className="max-w-6xl mx-auto p-8">
 
         {/* The header is as wide as the title and controls need, and at least as wide as the list below
-            (max-w-4xl, 56rem), so the title stays on one line with a fixed gap (24px) before the controls
-            (#77). On a narrow window the controls wrap below the title instead of the title wrapping;
-            a long email is still cut short (max-w-xs truncate). */}
-        <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-400 pb-6">
-          {/* The tab icon (#77), large, in the margins on both sides of the header: absolute, so the
-              title and controls lay out as if it weren't there. Shown only on windows of 1400px and up:
-              the header is at most 1088px wide and each head needs 123px beside it, so on a narrower
-              window they would run off the edges and the right one would add a sideways scrollbar.
-              Imported so it gets a hashed,
-              long-cached URL; unoptimized because it is already small, so the page needs no image
-              optimiser. alt is empty because the title names the app. */}
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
-          <div className="min-w-0">
-            <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
-            {email && (
-              <p className="mt-1 max-w-xs truncate text-xs text-slate-600" title={email}>
-                Signed in as {email}
-              </p>
-            )}
-          </div>
+            (max-w-4xl, 56rem); the title and controls sit together in its middle, with the same 24px
+            gap between the title and each control (gap-x-6 here and in the controls), and the title
+            stays on one line (#77). On a narrow window the controls wrap below the title instead of
+            the title wrapping. Who is signed in is in the account menu. */}
+        <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-center items-center gap-x-6 gap-y-4 mb-4 border-b border-slate-400 pb-2">
+          {/* The user's own icon (the one on their tab), large, in the margins on both sides of the
+              header; nothing until they upload one, since the app has no default icon. Absolute, so
+              the title and controls lay out as if it weren't there. Shown only on windows of 1400px
+              and up: the header is at most 1088px wide and each icon needs 144px beside it (24px out
+              from the header), so on a narrower window they would run off the edges and the right one
+              would add a sideways scrollbar (#77). Centred 16px below the header's middle (mt-4): the
+              header is a single short row, and centred on it the top of the icon was cut off by the
+              top of the window. A data URL, so unoptimized (no image optimiser). alt is empty because
+              the title names the app. */}
+          {iconUrl && (
+            <>
+              <Image src={iconUrl} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 mt-4 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+              <Image src={iconUrl} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 mt-4 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+            </>
+          )}
+          <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
           
           {/* Wraps on a narrow window: on a phone the five controls are wider than the screen, and the
               page scrolled sideways onto white. */}
@@ -362,19 +362,8 @@ export default function Home() {
               onUnauthorized={() => signOutIfCurrent(token)}
             />
             
-            <button 
-              onClick={deleteAccount} 
-              className="text-xs font-bold text-slate-600 hover:text-red-700 uppercase tracking-wider transition-colors"
-            >
-              Delete Account
-            </button>
-            
-            <button 
-              onClick={logout} 
-              className="text-xs font-bold text-red-500 bg-red-50 hover:bg-red-100 px-4 py-2 rounded-lg transition-all shadow-sm"
-            >
-              Sign Out
-            </button>
+            {/* Add/Change Icon, Reset Icon, Delete Account and Sign Out, with who is signed in. */}
+            <AccountMenu onDeleteAccount={deleteAccount} />
           </div>
         </div>
 

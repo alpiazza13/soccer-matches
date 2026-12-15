@@ -38,24 +38,8 @@ Then `npx tsc --noEmit`: an API change that breaks a frontend call shows up ther
 
 The client that uses these types is `frontend/lib/api.ts` (CODEBASE §9, "API client and types"): call `api.GET('/matches', …)` and friends, not `fetch`.
 
-## Changing the app icon
+## The app icon
 
-The app icon is three files in `frontend/app/`, all built from one picture (#77): `favicon.ico` (16, 32 and 48 px) and `icon.png` (192 px) for the browser tab, and `apple-icon.png` (180 px) for an iPhone home screen. The two big heads on either side of the page header are `icon.png` too, so they change with it. The tab title is `metadata.title` in `app/layout.tsx`.
+The app has no icon of its own. Each user uploads theirs with **Add Icon** in the account menu, the round button at the top right (crop it to a circle or square; it says **Change Icon** once they have one), and it shows only for them, on their browser tab and on both sides of the header on wide windows. **Reset Icon**, in the same menu, removes it. Without one, the tab shows the browser's generic page icon and the header shows no image. How it works: CODEBASE §9 (`TabIcon`, `AccountMenu`, `IconControls`); the backend routes and the `user_icons` table: §3 and §4. The tab title is `metadata.title` in `app/layout.tsx`.
 
-It's a code change like any other: make it on a branch in a worktree, and it goes live when the PR is merged (Amplify).
-
-1. Pick the picture. A head cut out on a transparent background (like the current one) works best; the script cuts `favicon.ico` and `icon.png` to a circle, and puts `apple-icon.png` on white (iOS fills transparency with black).
-2. From `frontend/`, build the icons from the square of the picture to keep, given as its left edge, top edge and size, in the picture's own pixels:
-
-   ```sh
-   node scripts/gen-icons.mjs ~/Downloads/new-picture.png 160 155 680   # left, top, size
-   ```
-
-   It prints `Wrote app/favicon.ico, app/icon.png and app/apple-icon.png`. With no numbers it uses `160 155 680`, which fits the current 1000×1214 headshot.
-3. Open `app/icon.png` and check the crop. For a head, the square should run from just above the hair to just below the chin, centred on the face: a bigger top moves the square down, a bigger size makes it reach further down and right, and the left moves it sideways. If the chin is cut off, increase the size (or the top, if there's space above the hair); if there's space above the hair, increase the top (and the size, if the chin then gets cut); if the face is off-centre, change the left. Re-run step 2 until it looks right. To find a starting point, open the picture in Preview and use Tools → Show Inspector for its size in pixels, then estimate where the hair and chin are.
-4. `npm run dev`, then look at the tab and the header in a new private window (browsers cache icons hard; a hard refresh may not be enough).
-5. Commit the three files in `app/` (and nothing else: the script doesn't change any other file).
-
-The script uses `sharp`, an optional dependency of Next.js that `npm ci` normally installs, so it needs no new package. If the import fails, run `npm install --no-save sharp@0.34` first; it changes neither `package.json` nor the lockfile.
-
-An agent session can do steps 2–3 for you: it can measure the picture and show crops side by side to choose from.
+To check it by hand: start the app (Docker Compose, or the dev servers), sign in, open the account menu and press Add Icon, pick a picture, drag and zoom, choose Circle or Square and Save. The tab and the two header images (window at least 1400px wide) change at once and stay after a reload. Upload another to replace it; Reset Icon, then sign out, and the tab goes back to the generic icon (browsers cache tab icons hard: a new private window shows the truth). To watch the database change at each step, see [the backend how-to](../backend/local_testing.md#run-the-whole-app-with-docker-compose).
