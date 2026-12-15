@@ -6,8 +6,8 @@ Fetches data from the free tier of https://www.football-data.org/, which include
 - **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS; a typed API client generated from the backend's OpenAPI schema (openapi-typescript, openapi-fetch).
 - **Backend:** Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2.0; JWT auth (PyJWT) with Argon2 password hashing (pwdlib) and login brute-force protection.
 - **Database:** PostgreSQL on Supabase; Alembic migrations.
-- **Hosting (AWS):** Amplify (frontend), Lambda running the backend as an ARM64 Docker image from ECR (API and sync worker, via Mangum), API Gateway, EventBridge Scheduler (hourly sync), Route 53; CloudWatch alarms with SNS email alerts for failed or stalled syncs.
-- **CI/CD:** GitHub Actions: checks on every pull request, an OIDC-authenticated backend deploy, and a scheduled weekly job; gitleaks secret scanning in git hooks and CI.
+- **Hosting (AWS):** Amplify (frontend), Lambda running the backend as one ARM64 Docker image from ECR (the API through Mangum, and an hourly sync worker with its own handler), API Gateway, EventBridge Scheduler, Route 53; CloudWatch alarms with SNS email alerts for failed or stalled syncs.
+- **CI/CD:** GitHub Actions: checks on every pull request, an OIDC-authenticated backend deploy, and a scheduled database query twice a week; gitleaks secret scanning in git hooks and CI.
 - **Testing and quality:** pytest (on SQLite and Postgres), Vitest with React Testing Library and MSW, Ruff, mypy, ESLint, `tsc`.
 - **Local development:** Docker Compose (Postgres, backend, frontend with made-up data).
 
