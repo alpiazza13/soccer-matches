@@ -70,7 +70,7 @@ export default function MatchCard({ match, onToggle }: { match: Match, onToggle:
         </div>
       </div>
 
-      <div className="order-last basis-full flex items-center justify-center gap-4 sm:order-none sm:basis-auto sm:flex-1">
+      <div className="order-last basis-full flex items-center justify-center gap-4 sm:order-none sm:flex-1">
         <span className="flex-1 text-right">{home}</span>
 
         <div 
