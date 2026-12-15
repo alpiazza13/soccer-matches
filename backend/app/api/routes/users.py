@@ -36,8 +36,8 @@ def create_user(
     db: DbSession,
     clock: Annotated[DatetimeProvider, Depends(get_utc_clock)],
 ):
-    """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash,
-    and `created_at` is the current UTC time."""
+    """Create a new user. The password (at least 12 characters) is stored as an Argon2 hash."""
+    # The sign-up time (users.created_at, #73) is stored but not returned: UserResponse omits it.
     existing = db.scalar(select(UserModel).where(UserModel.email == user.email))
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
