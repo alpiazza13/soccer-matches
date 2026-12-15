@@ -90,6 +90,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # For email verification
     hide_scores: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When the account was created (POST /users sets it from its clock), in UTC. NULL for
+    # accounts created before #73: their sign-up time was never recorded.
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     user_matches: Mapped[list["UserMatch"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
