@@ -55,7 +55,8 @@ const tabIcon = () => document.head.querySelector<HTMLLinkElement>('link[rel="ic
 const tabIconHref = () => tabIcon()?.getAttribute('href');
 
 async function pickPicture(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Change Icon' }));
+  // "Add Icon" without an icon, "Change Icon" with one.
+  await user.click(await screen.findByRole('button', { name: /^(Add|Change) Icon$/ }));
   const file = new File(['not really a picture'], 'crest.jpg', { type: 'image/jpeg' });
   await user.upload(screen.getByLabelText('Icon picture'), file);
   return screen.findByRole('dialog', { name: 'Choose your icon' });
@@ -109,7 +110,7 @@ describe('tab icon', () => {
     );
     renderControls();
 
-    await screen.findByRole('button', { name: 'Change Icon' });
+    await screen.findByRole('button', { name: 'Add Icon' });
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     expect(tabIcon()).toBeNull();
     expect(asked).toBe(false);
@@ -155,6 +156,7 @@ describe('changing the icon', () => {
     );
     renderControls();
 
+    expect(await screen.findByRole('button', { name: 'Add Icon' })).toBeInTheDocument();
     await pickPicture(user);
     expect(screen.getByTestId('cropper')).toHaveAttribute('data-shape', 'round');
     await user.click(await screen.findByRole('button', { name: 'Save' }));
@@ -164,6 +166,7 @@ describe('changing the icon', () => {
     expect(uploaded).toEqual({ data_url: 'data:image/png;base64,circle' });
     expect(tabIcon()).toHaveAttribute('href', 'data:image/png;base64,circle');
     expect(screen.getByRole('button', { name: 'Reset Icon' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change Icon' })).toBeInTheDocument();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:picked-picture');
   });
 
@@ -321,6 +324,7 @@ describe('resetting the icon', () => {
     await waitFor(() => expect(tabIconHref()).toBe(NO_ICON));
     expect(deleted).toBe(true);
     expect(screen.queryByRole('button', { name: 'Reset Icon' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Icon' })).toBeInTheDocument();
   });
 
   it('keeps the icon and shows an error when the reset fails', async () => {

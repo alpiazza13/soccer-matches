@@ -75,6 +75,11 @@ function fakeBackend() {
   return matchRequests;
 }
 
+// Sign Out, Delete Account and the icon buttons are in the account menu at the top right.
+async function openAccountMenu() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }));
+}
+
 describe('match list page', () => {
   it("shows the user's own icon on both sides of the \"Matches Queue\" header", async () => {
     signIn({ icon: ICON_URL });
@@ -82,7 +87,8 @@ describe('match list page', () => {
     const { container } = render(<UserProvider><Home /></UserProvider>);
 
     const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
-    // Decorative (alt=""), so they have no accessible role; they are the page's only images.
+    // Decorative (alt=""), so they have no accessible role; they are the page's only images (the
+    // account menu's button shows a letter, not the icon).
     await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(2));
     const images = [...container.querySelectorAll('img')];
     const header = title.closest('div.relative');
@@ -104,19 +110,25 @@ describe('match list page', () => {
     fakeBackend();
     const { container } = render(<UserProvider><Home /></UserProvider>);
 
-    await screen.findByText('Signed in as fan@example.com');
+    // The account menu's button shows the email's first letter once the profile has loaded.
+    await waitFor(async () => expect(await screen.findByRole('button', { name: 'Account menu' })).toHaveTextContent('F'));
     expect(container.querySelectorAll('img')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Change Icon' })).toBeInTheDocument();
+    await openAccountMenu();
+    expect(screen.getByRole('button', { name: 'Add Icon' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset Icon' })).not.toBeInTheDocument();
   });
 
-  it('shows the signed-in email under the title, and not after signing out (#73)', async () => {
+  it('shows the signed-in email in the account menu, not under the title, and not after signing out (#73)', async () => {
     signIn({ email: 'fan@example.com' });
     fakeBackend();
     render(<UserProvider><Home /></UserProvider>);
 
-    const line = await screen.findByText('Signed in as fan@example.com');
-    expect(line.tagName).toBe('P');
+    await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
+    await waitFor(async () => expect(await screen.findByRole('button', { name: 'Account menu' })).toHaveTextContent('F'));
+    expect(screen.queryByText(/Signed in as fan@example\.com/)).not.toBeInTheDocument();
+    await openAccountMenu();
+    const line = screen.getByText('fan@example.com');
+    expect(line).toBeVisible();
     expect(line).toHaveAttribute('title', 'fan@example.com');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
@@ -417,6 +429,7 @@ describe('match list page', () => {
       'limit=20&hide_done=false&sort=date_asc&competition_id=2002',
     ));
 
+    await openAccountMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     await screen.findByText('Login or create an account to view your matches.');
     act(() => {
@@ -633,6 +646,7 @@ describe('match list page', () => {
     await userEvent.type(await screen.findByLabelText('Search teams'), 'cedar');
     await waitFor(() => expect(matchRequests.at(-1)).toContain('search=cedar'));
 
+    await openAccountMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     await screen.findByText('Login or create an account to view your matches.');
     act(() => {
@@ -871,6 +885,7 @@ describe('match list page', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
     await waitFor(() => expect(matchRequests.at(-1)).toContain('date_from='));
 
+    await openAccountMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     await screen.findByText('Login or create an account to view your matches.');
     act(() => {
@@ -894,6 +909,7 @@ describe('match list page', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<UserProvider><Home /></UserProvider>);
 
+    await openAccountMenu();
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Account' }));
 
     expect(await screen.findByText('Login or create an account to view your matches.')).toBeInTheDocument();
