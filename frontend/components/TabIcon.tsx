@@ -2,12 +2,7 @@
 
 import { useEffect } from 'react';
 import { useUser } from '../context/UserContext';
-
-// The address the tab icon points at when there is no user icon: a path that never existed, so
-// it fails to load (a 404, or a page that isn't an image), and a browser shows its generic page
-// icon. Not /favicon.ico, where the app's head icon used to be: a browser may still have that
-// in its own icon cache and show it without asking the server.
-export const NO_ICON = '/no-icon.png';
+import { NO_ICON } from '../lib/noIcon';
 
 // Puts the signed-in user's own icon on the browser tab. Without one (signed out, none uploaded,
 // or after a reset) the browser shows its generic page icon. It's set after the page loads and
@@ -17,7 +12,9 @@ export default function TabIcon() {
 
   useEffect(() => {
     let link = document.head.querySelector<HTMLLinkElement>('link[data-user-icon]');
-    if (!iconUrl && !link) return; // never had one on this page: leave the browser's default
+    // Never had one on this page: the layout's own <link rel="icon"> already points at NO_ICON.
+    if (!iconUrl && !link) return;
+    // Added after the layout's link, so the browser uses this one.
     // Once a user icon has been shown, the link stays and is pointed at NO_ICON instead of being
     // removed: browsers keep showing a removed icon until the next page load, which would leave
     // the user's picture on the tab after Sign Out or Reset Icon.
