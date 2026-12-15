@@ -20,6 +20,9 @@ export default function Home() {
   const [hasMore, setHasMore] = useState(false);
   // Set when a Load More fails: the list fetched so far stays, and pressing again retries (#67).
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // Whether the current first page has arrived, so "No matches." is shown only for an answer that
+  // was really empty: not before it comes, nor after it failed (#74).
+  const [firstPageLoaded, setFirstPageLoaded] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [sort, setSort] = useState<MatchSort>('date_desc');
@@ -27,7 +30,12 @@ export default function Home() {
   const [competitionId, setCompetitionId] = useState<number | null>(null);
   // null until GET /competitions answers, and if it fails: the filter is then not shown.
   const [competitions, setCompetitions] = useState<Competition[] | null>(null);
+  // What is typed in the search box, and the search the list is loaded with: the trimmed text,
+  // set SEARCH_DELAY_MS after typing stops, so a word typed sends one GET /matches (#74).
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
   const LIMIT = 20;
+  const SEARCH_DELAY_MS = 300;
   // Numbers each GET /matches; only the latest one may change the list. Changing the sort or the
   // competition while a request is out (a first page or a Load More) would otherwise let the
   // older answer land last: the wrong competition, or the other order appended to page 1.
@@ -46,6 +54,8 @@ export default function Home() {
     setLoadMoreError(null);
     if (after) {
       setIsLoadingMore(true);
+    } else {
+      setFirstPageLoaded(false);
     }
     const cursor = !after
       ? {}
@@ -53,9 +63,12 @@ export default function Home() {
         ? { after_utc_date: after.utc_date, after_match_id: after.external_id }
         : { before_utc_date: after.utc_date, before_match_id: after.external_id };
     const competition = competitionId === null ? {} : { competition_id: competitionId };
+    const searchQuery = search === '' ? {} : { search };
     try {
       const { data: newData, error, response } = await api.GET('/matches', {
-        params: { query: { limit: LIMIT, hide_done: hideDone, sort, ...competition, ...cursor } },
+        params: {
+          query: { limit: LIMIT, hide_done: hideDone, sort, ...competition, ...searchQuery, ...cursor },
+        },
         headers: authHeader(token),
       });
 
@@ -72,6 +85,7 @@ export default function Home() {
       const normalizedData = Array.isArray(newData) ? newData : [];
       // Counted before de-duplication: a full page from the server means there may be more.
       setHasMore(normalizedData.length === LIMIT);
+      setFirstPageLoaded(true);
 
       setMatches(prev => {
         if (!after) return normalizedData;
@@ -95,7 +109,7 @@ export default function Home() {
         setIsMatchesLoading(false);
       }
     }
-  }, [token, hideDone, sort, competitionId, signOutIfCurrent]);
+  }, [token, hideDone, sort, competitionId, search, signOutIfCurrent]);
 
   // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
   // for later requests): hide them here so they disappear at once.
@@ -124,9 +138,9 @@ export default function Home() {
   }, [fetchMatches, fetchSyncStatus]);
 
 
-  // Also re-runs when "Hide Completed", the sort or the competition changes: fetchMatches depends
-  // on them, so this one effect reloads the list for all of them (a second effect on [hideDone]
-  // used to fetch it twice).
+  // Also re-runs when "Hide Completed", the sort, the competition or the search changes:
+  // fetchMatches depends on them, so this one effect reloads the list for all of them (a second
+  // effect on [hideDone] used to fetch it twice).
   useEffect(() => {
     if (token) {
       setMatches([]); // Clear matches when user changes
@@ -146,8 +160,18 @@ export default function Home() {
       setSort('date_desc');
       setCompetitionId(null);
       setCompetitions(null);
+      setSearchText('');
+      setSearch('');
+      setFirstPageLoaded(false);
     }
   }, [token]);
+
+  // The search follows the box SEARCH_DELAY_MS after the last keystroke. Text that trims to the
+  // current search (a trailing space) leaves `search` as it is, so it sends nothing.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   // The competitions for the filter. Any failure (a 401 included: the match list handles that,
   // or a backend from before #54 answering 404) just leaves the filter out.
@@ -306,6 +330,21 @@ export default function Home() {
               </select>
             </div>
           )}
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="search" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              Search teams
+            </label>
+            <input
+              id="search"
+              type="search"
+              value={searchText}
+              maxLength={50}
+              placeholder="e.g. Arsenal"
+              onChange={(e) => setSearchText(e.target.value)}
+              className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
+            />
+          </div>
         </div>
 
         <div className="grid gap-3 mb-8">
@@ -316,6 +355,12 @@ export default function Home() {
                 <span className="text-sm font-medium">Loading matches...</span>
               </div>
             </div>
+          ) : firstPageLoaded && !isMatchesLoading && matches.length === 0 ? (
+            // `matches`, not `visibleMatches`: with "Hide Completed" on, ticking every loaded match
+            // empties the visible list, but Load More is still there for the rest.
+            <p className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm font-medium text-slate-500">
+              {search === '' ? 'No matches.' : `No matches for "${search}".`}
+            </p>
           ) : (
             visibleMatches.map((match) => (
               <MatchCard 
