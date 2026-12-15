@@ -797,26 +797,47 @@ describe('match list page', () => {
     expect(screen.queryByText(/of 99/)).not.toBeInTheDocument();
   });
 
-  it("while a new first page loads, the old list's length isn't shown over the new total (#80)", async () => {
+  // Refresh Data reloads page 1 without emptying the list first (a filter change empties it), so
+  // the old list is still on screen if the new count answers before the new page.
+  it("after Refresh Data, the old list's length isn't shown over the new total while page 1 reloads (#80)", async () => {
     signIn();
     fakeBackend();
+    server.use(
+      http.get(`${API}/api/matches/sync/status`, () =>
+        HttpResponse.json({ last_run_at: '2026-12-11T08:00:00Z', is_fresh: false, status: 'SUCCESS' }),
+      ),
+      http.post(`${API}/api/matches/sync`, () =>
+        HttpResponse.json({ success: true, message: 'Database synced successfully' }),
+      ),
+    );
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
     render(<UserProvider><Home /></UserProvider>);
     await screen.findByText('Showing 3 of 3 matches');
+    // The sync found a fourth match: the count says so at once, the list is held.
+    const added = makeMatch({ external_id: 4, home_team: { external_id: 14, name: 'Dune United', short_name: 'Dune', tla: 'DUN' } });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    server.use(http.get(`${API}/matches`, async () => {
-      await held;
-      return HttpResponse.json([MATCHES[2]]);
-    }));
+    let countAnswered = false;
+    server.use(
+      http.get(`${API}/matches`, async () => {
+        await held;
+        return HttpResponse.json([...MATCHES, added]);
+      }),
+      http.get(`${API}/matches/count`, () => {
+        countAnswered = true;
+        return HttpResponse.json({ count: 4 });
+      }),
+    );
 
-    await userEvent.type(screen.getByLabelText('Search teams'), 'cedar');
-    // The count (1) has answered; the list is held.
-    await waitFor(() => expect(countRequests.at(-1)).toContain('search=cedar'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh Data' }));
+    await waitFor(() => expect(countAnswered).toBe(true));
     await delay(50);
+    // The old three are still listed; "Showing 3 of 4" would be wrong.
+    expect(screen.getByText('Cedar')).toBeInTheDocument();
     expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
 
     release();
-    expect(await screen.findByText('Showing 1 of 1 match')).toBeInTheDocument();
+    expect(await screen.findByText('Showing 4 of 4 matches')).toBeInTheDocument();
   });
 
   it('a failed count leaves the line out, and the list still loads (#80)', async () => {
