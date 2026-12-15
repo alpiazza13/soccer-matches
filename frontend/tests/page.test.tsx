@@ -45,6 +45,19 @@ function fakeBackend() {
 }
 
 describe('match list page', () => {
+  it('shows the app icon beside the "Matches Queue" title (#77)', async () => {
+    signIn();
+    fakeBackend();
+    const { container } = render(<UserProvider><Home /></UserProvider>);
+
+    const title = await screen.findByRole('heading', { level: 1, name: 'Matches Queue' });
+    // Decorative (alt=""), so it has no accessible role: find it next to the title.
+    const logo = title.parentElement!.parentElement!.querySelector('img');
+    expect(logo).toHaveAttribute('src', '/icon.png');
+    expect(logo).toHaveAttribute('alt', '');
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+  });
+
   it('shows the signed-in email under the title, and not after signing out (#73)', async () => {
     signIn({ email: 'fan@example.com' });
     fakeBackend();
