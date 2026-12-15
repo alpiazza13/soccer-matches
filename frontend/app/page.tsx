@@ -20,9 +20,10 @@ export default function Home() {
   const [hasMore, setHasMore] = useState(false);
   // Set when a Load More fails: the list fetched so far stays, and pressing again retries (#67).
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  // Whether the current first page has arrived, so "No matches." is shown only for an answer that
-  // was really empty: not before it comes, nor after it failed (#74).
-  const [firstPageLoaded, setFirstPageLoaded] = useState(false);
+  // The search the current first page was loaded with, or null until it arrives: "No matches." is
+  // shown only for an answer that was really empty, not before it comes, nor after it failed, nor
+  // (naming a new search) in the render between typing it and its request going out (#74).
+  const [loadedSearch, setLoadedSearch] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [sort, setSort] = useState<MatchSort>('date_desc');
@@ -55,7 +56,7 @@ export default function Home() {
     if (after) {
       setIsLoadingMore(true);
     } else {
-      setFirstPageLoaded(false);
+      setLoadedSearch(null);
     }
     const cursor = !after
       ? {}
@@ -85,7 +86,7 @@ export default function Home() {
       const normalizedData = Array.isArray(newData) ? newData : [];
       // Counted before de-duplication: a full page from the server means there may be more.
       setHasMore(normalizedData.length === LIMIT);
-      setFirstPageLoaded(true);
+      if (!after) setLoadedSearch(search);
 
       setMatches(prev => {
         if (!after) return normalizedData;
@@ -162,7 +163,7 @@ export default function Home() {
       setCompetitions(null);
       setSearchText('');
       setSearch('');
-      setFirstPageLoaded(false);
+      setLoadedSearch(null);
     }
   }, [token]);
 
@@ -355,11 +356,11 @@ export default function Home() {
                 <span className="text-sm font-medium">Loading matches...</span>
               </div>
             </div>
-          ) : firstPageLoaded && !isMatchesLoading && matches.length === 0 ? (
+          ) : loadedSearch === search && !isMatchesLoading && matches.length === 0 ? (
             // `matches`, not `visibleMatches`: with "Hide Completed" on, ticking every loaded match
             // empties the visible list, but Load More is still there for the rest.
             <p className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm font-medium text-slate-500">
-              {search === '' ? 'No matches.' : `No matches for "${search}".`}
+              {loadedSearch === '' ? 'No matches.' : `No matches for "${loadedSearch}".`}
             </p>
           ) : (
             visibleMatches.map((match) => (

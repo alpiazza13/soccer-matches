@@ -520,6 +520,29 @@ describe('match list page', () => {
     expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
   });
 
+  it('a new search names itself in "No matches" only once its own answer is in (#74)', async () => {
+    signIn();
+    fakeBackend();
+    render(<UserProvider><Home /></UserProvider>);
+    const box = await screen.findByLabelText('Search teams');
+    await userEvent.type(box, 'zzz');
+    await screen.findByText('No matches for "zzz".');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get(`${API}/matches`, async () => {
+      await held;
+      return HttpResponse.json([]);
+    }));
+
+    await userEvent.type(box, 'z');
+    // The held request is out: "Loading matches..." replaces the old message.
+    expect(await screen.findByText('Loading matches...')).toBeInTheDocument();
+    expect(screen.queryByText('No matches for "zzzz".')).not.toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText('No matches for "zzzz".')).toBeInTheDocument();
+  });
+
   it('an empty list says "No matches.", but a failed first page does not (#74)', async () => {
     signIn();
     fakeBackend();
