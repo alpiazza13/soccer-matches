@@ -42,7 +42,7 @@ It's a code change like any other: make it on a branch in a worktree, and it goe
    ```
 
    It prints `Wrote app/favicon.ico, app/icon.png and app/apple-icon.png`. With no numbers it uses `160 155 680`, which fits the current 1000×1214 headshot.
-3. Open `app/icon.png` and check the crop. For a head, the square should run from just above the hair to just below the chin, centred on the face: if the chin is cut off, raise the size (or lower the top); if there's space above the hair, lower the top or the size; if the face is off-centre, move the left edge. Re-run step 2 until it looks right. To find a starting point, open the picture in Preview and use Tools → Show Inspector for its size in pixels, then estimate where the hair and chin are.
+3. Open `app/icon.png` and check the crop. For a head, the square should run from just above the hair to just below the chin, centred on the face: a bigger top moves the square down, a bigger size makes it reach further down and right, and the left moves it sideways. If the chin is cut off, increase the size (or the top, if there's space above the hair); if there's space above the hair, increase the top (and the size, if the chin then gets cut); if the face is off-centre, change the left. Re-run step 2 until it looks right. To find a starting point, open the picture in Preview and use Tools → Show Inspector for its size in pixels, then estimate where the hair and chin are.
 4. `npm run dev`, then look at the tab and the header in a new private window (browsers cache icons hard; a hard refresh may not be enough).
 5. Commit the three files in `app/` (and nothing else: the script doesn't change any other file).
 
