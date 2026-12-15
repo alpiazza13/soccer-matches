@@ -13,13 +13,15 @@ from app.config import Settings, get_settings
 from app.models import User as UserModel
 from app.schemas import (
     ErrorDetail,
+    IconResponse,
+    IconUpload,
     MessageResponse,
     Token,
     UserCreate,
     UserResponse,
     UserSettingsUpdate,
 )
-from app.services import login_attempts
+from app.services import login_attempts, user_icons
 from app.utils.security import create_access_token, hash_password, verify_and_update_password
 from app.utils.time_provider import DatetimeProvider, get_utc_clock
 
@@ -145,7 +147,7 @@ def read_user_me(current_user: CurrentUser):
 
 @router.delete("/users/me", response_model=MessageResponse)
 def delete_user(db: DbSession, current_user: CurrentUser):
-    """Delete the current user; their user_matches rows go with them (cascade)."""
+    """Delete the current user; their user_matches rows and icon go with them (cascade)."""
     db.delete(current_user)
     db.commit()
     return MessageResponse(message="Account deleted successfully")
@@ -158,4 +160,52 @@ def update_user_settings(settings: UserSettingsUpdate, db: DbSession, current_us
 
     db.commit()
     db.refresh(current_user)
+    return current_user
+
+
+@router.put(
+    "/users/me/icon",
+    response_model=UserResponse,
+    responses={
+        413: {"model": ErrorDetail, "description": "The icon is larger than 100 KB"},
+        422: {"model": ErrorDetail, "description": "Not a square PNG data URL"},
+    },
+)
+def upload_icon(
+    upload: IconUpload,
+    db: DbSession,
+    current_user: CurrentUser,
+    clock: Annotated[DatetimeProvider, Depends(get_utc_clock)],
+):
+    """Set the current user's icon, replacing any earlier one. The body is a square PNG
+    (16-512 px a side, at most 100 KB) as a data URL; the browser crops and resizes it."""
+    try:
+        png = user_icons.decode_png_data_url(upload.data_url)
+    except user_icons.IconTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from None
+    except user_icons.InvalidIcon as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    user_icons.save_icon(db, current_user.id, png, clock.now())
+    return current_user
+
+
+@router.get(
+    "/users/me/icon",
+    response_model=IconResponse,
+    responses={404: {"model": ErrorDetail, "description": "The user has no icon"}},
+)
+def read_icon(db: DbSession, current_user: CurrentUser):
+    """The current user's icon as a PNG data URL, or 404 if they haven't uploaded one."""
+    icon = user_icons.read_icon(db, current_user.id)
+    if icon is None:
+        raise HTTPException(status_code=404, detail="No icon uploaded")
+    png, updated_at = icon
+    return IconResponse(data_url=user_icons.encode_png_data_url(png), updated_at=updated_at)
+
+
+@router.delete("/users/me/icon", response_model=UserResponse)
+def delete_icon(db: DbSession, current_user: CurrentUser):
+    """Remove the current user's icon, so they see no icon again. Succeeds when there is none."""
+    user_icons.delete_icon(db, current_user.id)
     return current_user

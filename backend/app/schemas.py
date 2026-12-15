@@ -100,8 +100,30 @@ class UserResponse(BaseModel):
     id: int
     email: EmailStr
     hide_scores: bool
+    # Whether the user has uploaded their own icon; if so, `GET /users/me/icon` returns it.
+    has_custom_icon: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class IconUpload(BaseModel):
+    """Body of `PUT /users/me/icon`: the cropped icon as a PNG data URL.
+
+    The size and format checks are in app/services/user_icons.py; `max_length`
+    only stops a huge body before it is decoded (a body up to it but over the
+    icon limit gets 413 there)."""
+
+    data_url: str = Field(
+        max_length=1_000_000,
+        examples=["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACA..."],
+    )
+
+
+class IconResponse(BaseModel):
+    """Result of `GET /users/me/icon`: the user's icon, ready for an `<img src>` or a tab icon."""
+
+    data_url: str
+    updated_at: datetime
 
 
 class MatchCountResponse(BaseModel):

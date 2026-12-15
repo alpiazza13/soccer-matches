@@ -8,7 +8,17 @@ fails on any difference.
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -97,6 +107,36 @@ class User(Base):
     user_matches: Mapped[list["UserMatch"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    # The user's own icon, if they uploaded one. Loading it reads only `updated_at`:
+    # the image itself is deferred, so a profile request doesn't fetch it.
+    icon: Mapped["UserIcon | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+    @property
+    def has_custom_icon(self) -> bool:
+        """Whether the user has uploaded an icon (`UserResponse.has_custom_icon`)."""
+        return self.icon is not None
+
+
+class UserIcon(Base):
+    """The icon a user uploaded, shown only to them: in the page header and the tab.
+
+    One row per user (the user id is the primary key), so a new upload replaces the
+    old image in place. The browser crops and resizes it before upload: `png` is a
+    small square PNG (at most `MAX_ICON_BYTES` in app/services/user_icons.py).
+    Deleted with the user (ORM cascade, and `ON DELETE CASCADE` in the database).
+    """
+
+    __tablename__ = "user_icons"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    png: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship(back_populates="icon")
 
 
 class UserMatch(Base):
