@@ -3,12 +3,9 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 
-from app.main import app
 from app.models import User
 from app.schemas import Token
 from app.utils.security import ALGORITHM, SECRET_KEY, create_access_token
-from app.utils.time_provider import get_utc_clock
-from tests.conftest import MockDatetimeProvider
 from tests.test_security import (
     LONG_OLD_BCRYPT_HASH,
     LONG_OLD_PASSWORD,
@@ -199,12 +196,9 @@ SIGN_UP_TIME = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
 
 
 @pytest.fixture
-def fixed_clock():
-    """Serve a fixed time through `get_utc_clock`, the clock POST /users reads."""
-    provider = MockDatetimeProvider(SIGN_UP_TIME)
-    app.dependency_overrides[get_utc_clock] = lambda: provider
-    yield provider
-    app.dependency_overrides.pop(get_utc_clock, None)
+def fixed_clock(fixed_utc_clock):
+    """POST /users reads `get_utc_clock`; this fixes it at SIGN_UP_TIME."""
+    return fixed_utc_clock(SIGN_UP_TIME)
 
 
 def test_sign_up_records_created_at(client_with_db, db_session, user_payload, fixed_clock):
