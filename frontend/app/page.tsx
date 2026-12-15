@@ -249,20 +249,20 @@ export default function Home() {
             (max-w-4xl, 56rem), so the title stays on one line with a fixed gap (24px) before the controls
             (#77). On a narrow window the controls wrap below the title instead of the title wrapping;
             a long email is still cut short (max-w-xs truncate). */}
-        <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-200 pb-6">
+        <div className="relative mx-auto flex w-fit max-w-full min-w-[min(56rem,100%)] flex-wrap justify-between items-end gap-x-6 gap-y-4 mb-8 border-b border-slate-400 pb-6">
           {/* The tab icon (#77), large, in the margins on both sides of the header: absolute, so the
               title and controls lay out as if it weren't there. Shown only on windows of 1400px and up:
-              the header is at most 1088px wide and each head needs 144px beside it, so on a narrower
+              the header is at most 1088px wide and each head needs 123px beside it, so on a narrower
               window they would run off the edges and the right one would add a sideways scrollbar.
               Imported so it gets a hashed,
               long-cached URL; unoptimized because it is already small, so the page needs no image
               optimiser. alt is empty because the title names the app. */}
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-6 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
-          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-6 hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute right-full top-1/2 mr-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
+          <Image src={appIcon} alt="" width={120} height={120} unoptimized className="absolute left-full top-1/2 ml-[3px] hidden h-30 w-30 -translate-y-1/2 min-[1400px]:block" />
           <div className="min-w-0">
             <h1 className="whitespace-nowrap text-3xl font-bold text-blue-800 tracking-tight">Matches Queue</h1>
             {email && (
-              <p className="mt-1 max-w-xs truncate text-xs text-slate-500" title={email}>
+              <p className="mt-1 max-w-xs truncate text-xs text-slate-600" title={email}>
                 Signed in as {email}
               </p>
             )}
@@ -270,7 +270,7 @@ export default function Home() {
           
           <div className="flex items-center gap-6">
 
-            <div className="flex items-center gap-2 pr-4 border-r border-slate-200">
+            <div className="flex items-center gap-2">
               <input
                 type="checkbox"
                 id="hideDone"
@@ -278,7 +278,7 @@ export default function Home() {
                 onChange={(e) => setHideDone(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
-              <label htmlFor="hideDone" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer select-none">
+              <label htmlFor="hideDone" className="text-xs font-bold text-slate-600 uppercase tracking-wider cursor-pointer select-none">
                 Hide Completed
               </label>
             </div>
@@ -291,7 +291,7 @@ export default function Home() {
                 onChange={(e) => setHideScores(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
               />
-              <label htmlFor="hideScores" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider cursor-pointer select-none">
+              <label htmlFor="hideScores" className="text-xs font-bold text-slate-600 uppercase tracking-wider cursor-pointer select-none">
                 Hide Scores
               </label>
             </div>
@@ -307,7 +307,7 @@ export default function Home() {
             
             <button 
               onClick={deleteAccount} 
-              className="text-xs font-bold text-slate-400 hover:text-red-600 uppercase tracking-wider transition-colors"
+              className="text-xs font-bold text-slate-600 hover:text-red-700 uppercase tracking-wider transition-colors"
             >
               Delete Account
             </button>
@@ -324,7 +324,7 @@ export default function Home() {
         <div className="max-w-4xl mx-auto">
         <div className="flex flex-wrap items-center gap-6 mb-6">
           <div className="flex items-center gap-2">
-            <label htmlFor="sort" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <label htmlFor="sort" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Sort
             </label>
             <Select
@@ -339,7 +339,7 @@ export default function Home() {
 
           {competitions && competitions.length > 0 && (
             <div className="flex items-center gap-2">
-              <label htmlFor="competition" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              <label htmlFor="competition" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                 Competition
               </label>
               <Select
@@ -356,7 +356,7 @@ export default function Home() {
           )}
 
           <div className="flex items-center gap-2">
-            <label htmlFor="search" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <label htmlFor="search" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
               Search teams
             </label>
             <input
@@ -364,7 +364,7 @@ export default function Home() {
               type="search"
               value={searchText}
               maxLength={50}
-              placeholder="e.g. Arsenal"
+              placeholder="e.g. Chelsea"
               onChange={(e) => setSearchText(e.target.value)}
               className="text-sm rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-700"
             />
@@ -406,7 +406,7 @@ export default function Home() {
             {isLoadingMore ? 'Loading...' : 'Load More'}
           </button>
           {loadMoreError && (
-            <p role="alert" className="text-sm font-medium text-red-600">
+            <p role="alert" className="text-sm font-medium text-red-700">
               {loadMoreError}
             </p>
           )}
