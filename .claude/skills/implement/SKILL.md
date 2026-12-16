@@ -50,7 +50,7 @@ This phase only **finds** what's missing; fixing it happens with the owner in Ph
 - What gets built, file by file (backend routes/services/models/schemas, migration, frontend components/types), mapped to each part of the request.
 - The tests you'll write, especially edge cases (another user's data, API errors, stale vs. fresh sync, time zones).
 - Whether it needs an Alembic migration, and what the owner will have to run in production after merging.
-- The docs that will change (CODEBASE sections, how-to docs, CHANGELOG) and whether an ADR is warranted.
+- The docs that will change (CODEBASE sections, how-to docs, the README's Tech stack if a technology changes, CHANGELOG) and whether an ADR is warranted.
 - Gaps or ambiguities in the request, and any additions you think are needed (say why).
 - Decision questions, in the format under "Writing for the owner".
 
