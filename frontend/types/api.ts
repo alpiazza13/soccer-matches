@@ -890,8 +890,8 @@ export interface operations {
                 /** @description date_asc only, with after_utc_date: the external_id of the last match of the previous page. */
                 after_match_id?: number | null;
                 hide_done?: boolean;
-                /** @description Only this competition's matches (its external_id). */
-                competition_id?: number | null;
+                /** @description Only these competitions' matches (their external_ids). Repeat the parameter to select more than one. */
+                competition_id?: number[] | null;
                 /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
                 search?: string | null;
                 /** @description Only matches kicking off at or after this time. Without a time zone it is UTC; the frontend sends the start of the local day. */
@@ -938,8 +938,8 @@ export interface operations {
         parameters: {
             query?: {
                 hide_done?: boolean;
-                /** @description Only this competition's matches (its external_id). */
-                competition_id?: number | null;
+                /** @description Only these competitions' matches (their external_ids). Repeat the parameter to select more than one. */
+                competition_id?: number[] | null;
                 /** @description Only matches whose home or away team's name, short name or three-letter code contains this text, ignoring case. Trimmed; empty means no search. */
                 search?: string | null;
                 /** @description Only matches kicking off at or after this time. Without a time zone it is UTC; the frontend sends the start of the local day. */

@@ -49,8 +49,9 @@ export default function Home() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [hideDone, setHideDone] = useState(false);
   const [sort, setSort] = useState<MatchSort>('date_desc');
-  // A competition's external_id, or null for all of them.
-  const [competitionId, setCompetitionId] = useState<number | null>(null);
+  // Selected competitions' external_ids; an empty list means all competitions.
+  const [competitionIds, setCompetitionIds] = useState<number[]>([]);
+  const [competitionsOpen, setCompetitionsOpen] = useState(false);
   // null until GET /competitions answers, and if it fails: the filter is then not shown.
   const [competitions, setCompetitions] = useState<Competition[] | null>(null);
   // What is typed in the search box, and the search the list is loaded with: the trimmed text,
@@ -96,7 +97,7 @@ export default function Home() {
         : { before_utc_date: after.utc_date, before_match_id: after.external_id };
     // The filters GET /matches and GET /matches/count share, besides hide_done.
     const filters = {
-      ...(competitionId === null ? {} : { competition_id: competitionId }),
+      ...(competitionIds.length === 0 ? {} : { competition_id: competitionIds }),
       ...(search === '' ? {} : { search }),
       ...(fromDay === '' ? {} : { date_from: localDayStart(fromDay) }),
       // The start of the day after "To", so the whole "To" day is in (date_to is excluded).
@@ -162,7 +163,7 @@ export default function Home() {
         setIsMatchesLoading(false);
       }
     }
-  }, [token, hideDone, sort, competitionId, search, fromDay, toDay, signOutIfCurrent]);
+  }, [token, hideDone, sort, competitionIds, search, fromDay, toDay, signOutIfCurrent]);
 
   // Matches ticked since the last fetch are still in `matches` (the server filtered them out only
   // for later requests): hide them here so they disappear at once.
@@ -214,7 +215,8 @@ export default function Home() {
       // The next sign-in starts unfiltered: a competition kept from this session would stay
       // applied with no select to clear it if that session's GET /competitions fails.
       setSort('date_desc');
-      setCompetitionId(null);
+      setCompetitionIds([]);
+      setCompetitionsOpen(false);
       setCompetitions(null);
       setSearchText('');
       setSearch('');
@@ -391,16 +393,51 @@ export default function Home() {
               <label htmlFor="competition" className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                 Competition
               </label>
-              <Select
-                id="competition"
-                value={competitionId ?? ''}
-                onChange={(e) => setCompetitionId(e.target.value === '' ? null : Number(e.target.value))}
-              >
-                <option value="">All competitions</option>
-                {competitions.map((c) => (
-                  <option key={c.external_id} value={c.external_id}>{c.name}</option>
-                ))}
-              </Select>
+              <div className="relative">
+                <button
+                  id="competition"
+                  type="button"
+                  aria-expanded={competitionsOpen}
+                  aria-controls="competition-options"
+                  onClick={() => setCompetitionsOpen((open) => !open)}
+                  className="min-w-40 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-700 shadow-sm"
+                >
+                  {competitionIds.length === 0
+                    ? 'All competitions'
+                    : competitionIds.length === 1
+                      ? competitions.find((c) => c.external_id === competitionIds[0])?.name
+                      : `${competitionIds.length} competitions`}
+                </button>
+                {competitionsOpen && (
+                  <fieldset
+                    id="competition-options"
+                    className="absolute left-0 top-full z-20 mt-1 max-h-64 min-w-full overflow-y-auto rounded-md border border-slate-300 bg-white p-2 shadow-lg"
+                  >
+                    <legend className="sr-only">Filter by competition</legend>
+                    {competitions.map((competition) => (
+                      <label key={competition.external_id} className="flex cursor-pointer items-center gap-2 whitespace-nowrap px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100">
+                        <input
+                          type="checkbox"
+                          checked={competitionIds.includes(competition.external_id)}
+                          onChange={(event) => setCompetitionIds((selected) =>
+                            event.target.checked
+                              ? [...selected, competition.external_id]
+                              : selected.filter((id) => id !== competition.external_id),
+                          )}
+                        />
+                        {competition.name}
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      className="mt-1 w-full border-t border-slate-200 px-2 pt-2 text-left text-xs font-semibold text-blue-700"
+                      onClick={() => setCompetitionIds([])}
+                    >
+                      Clear selection
+                    </button>
+                  </fieldset>
+                )}
+              </div>
             </div>
           )}
 

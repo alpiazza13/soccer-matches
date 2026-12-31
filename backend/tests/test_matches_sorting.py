@@ -142,6 +142,25 @@ def test_competition_filter_returns_only_that_competition_in_either_order(
     assert {m["competition"]["external_id"] for m in body} == {7102}
 
 
+def test_competition_filter_accepts_multiple_ids_for_list_and_count(
+    client_with_db, db_session, league, session_test_user
+):
+    add_matches(db_session, league, {720: KICK_OFF, 721: KICK_OFF + timedelta(days=1)})
+    add_matches(db_session, league, {722: KICK_OFF + timedelta(days=2)}, 7102)
+    params = [("competition_id", 7101), ("competition_id", 7102)]
+
+    assert get_ids(client_with_db, session_test_user["headers"], competition_id=[7101, 7102]) == [
+        722,
+        721,
+        720,
+    ]
+    count = client_with_db.get(
+        "/matches/count", params=params, headers=session_test_user["headers"]
+    )
+    assert count.status_code == 200
+    assert count.json() == {"count": 3}
+
+
 def test_unknown_competition_gives_no_matches(
     client_with_db, db_session, league, session_test_user
 ):

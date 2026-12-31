@@ -16,6 +16,7 @@ def matches_page_query(
     *,
     ascending: bool = False,
     competition_id: int | None = None,
+    competition_ids: list[int] | None = None,
     search: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
@@ -29,8 +30,8 @@ def matches_page_query(
     first and newer ones oldest first. Keyset paging, not an offset, so ticking a match done
     between pages with `hide_done` shifts nothing (#48).
 
-    `competition_id` is a competition's `external_id` (football-data.org's id, as the API
-    sends it): only its matches come back; an unknown one gives no matches.
+    `competition_ids` are competitions' `external_id`s (football-data.org's ids, as the API
+    sends them): only their matches come back; unknown ids are ignored.
 
     `search` (#74) keeps the matches whose home or away team has it in its `name`,
     `short_name` or `tla`, ignoring case; `%` and `_` in it are matched literally. The caller
@@ -49,6 +50,7 @@ def matches_page_query(
         user_id,
         hide_done,
         competition_id=competition_id,
+        competition_ids=competition_ids,
         search=search,
         date_from=date_from,
         date_to=date_to,
@@ -89,6 +91,7 @@ def matches_count_query(
     hide_done: bool,
     *,
     competition_id: int | None = None,
+    competition_ids: list[int] | None = None,
     search: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
@@ -100,6 +103,7 @@ def matches_count_query(
         user_id,
         hide_done,
         competition_id=competition_id,
+        competition_ids=competition_ids,
         search=search,
         date_from=date_from,
         date_to=date_to,
@@ -112,6 +116,7 @@ def _filtered[T: tuple](
     hide_done: bool,
     *,
     competition_id: int | None,
+    competition_ids: list[int] | None,
     search: str | None,
     date_from: datetime | None,
     date_to: datetime | None,
@@ -125,13 +130,20 @@ def _filtered[T: tuple](
     if hide_done:
         # Same SQL as before 2.0 style (`= false OR IS NULL`), so the query plan is unchanged.
         stmt = stmt.where(or_(UserMatch.is_done == False, UserMatch.is_done.is_(None)))  # noqa: E712
+    selected_competitions = [*(competition_ids or [])]
     if competition_id is not None:
-        stmt = stmt.where(
-            Match.competition_id
-            == select(Competition.id)
-            .where(Competition.external_id == competition_id)
-            .scalar_subquery()
-        )
+        selected_competitions.append(competition_id)
+    if selected_competitions:
+        if len(selected_competitions) == 1:
+            competition_row = select(Competition.id).where(
+                Competition.external_id == selected_competitions[0]
+            )
+            stmt = stmt.where(Match.competition_id == competition_row.scalar_subquery())
+        else:
+            competition_row = select(Competition.id).where(
+                Competition.external_id.in_(selected_competitions)
+            )
+            stmt = stmt.where(Match.competition_id.in_(competition_row))
     if search:
         team_ids = select(Team.id).where(
             or_(

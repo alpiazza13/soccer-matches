@@ -34,6 +34,10 @@ function filterRows(rows: Match[], query: URLSearchParams): Match[] {
   const to = query.get('date_to');
   return rows
     .filter((m) => !(query.get('hide_done') === 'true' && m.is_done))
+    .filter((m) => {
+      const competitions = query.getAll('competition_id');
+      return competitions.length === 0 || competitions.includes(String(m.competition.external_id));
+    })
     .filter((m) => matchesSearch(m, query.get('search')))
     .filter((m) => from === null || Date.parse(m.utc_date) >= Date.parse(from))
     .filter((m) => to === null || Date.parse(m.utc_date) < Date.parse(to));
@@ -306,27 +310,22 @@ describe('match list page', () => {
     );
   });
 
-  it('a competition picked in the filter is sent as competition_id, and "All" drops it (#54)', async () => {
+  it('multiple competitions are sent as repeated competition_id values and can be cleared (#84)', async () => {
     signIn();
     const matchRequests = fakeBackend();
     render(<UserProvider><Home /></UserProvider>);
-    const filter = await screen.findByLabelText('Competition');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Newest first',
-      'Oldest first',
-      'All competitions',
-      'Bundesliga',
-      'Premier League',
-    ]);
-
-    await userEvent.selectOptions(filter, 'Bundesliga');
+    await userEvent.click(await screen.findByLabelText('Competition'));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bundesliga' }));
     await waitFor(() => expect(matchRequests).toHaveLength(2));
-    await userEvent.selectOptions(filter, 'All competitions');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Premier League' }));
     await waitFor(() => expect(matchRequests).toHaveLength(3));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    await waitFor(() => expect(matchRequests).toHaveLength(4));
 
     expect(matchRequests).toEqual([
       'limit=20&hide_done=false&sort=date_desc',
       'limit=20&hide_done=false&sort=date_desc&competition_id=2002',
+      'limit=20&hide_done=false&sort=date_desc&competition_id=2002&competition_id=2021',
       'limit=20&hide_done=false&sort=date_desc',
     ]);
   });
@@ -355,7 +354,7 @@ describe('match list page', () => {
     const bundesligaDone = new Promise<void>((resolve) => (bundesligaAnswered = resolve));
     server.use(
       http.get(`${API}/matches`, async ({ request }) => {
-        if (new URL(request.url).searchParams.get('competition_id') === '2002') {
+        if (new URL(request.url).searchParams.getAll('competition_id').includes('2002')) {
           await bundesligaHeld;
           bundesligaAnswered();
           return HttpResponse.json([makeMatch({
@@ -370,8 +369,9 @@ describe('match list page', () => {
     const filter = await screen.findByLabelText('Competition');
     await screen.findByText('Alder');
 
-    await userEvent.selectOptions(filter, 'Bundesliga');
-    await userEvent.selectOptions(filter, 'All competitions');
+    await userEvent.click(filter);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bundesliga' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bundesliga' }));
     expect(await screen.findByText('Alder')).toBeInTheDocument();
 
     releaseBundesliga();
@@ -419,11 +419,12 @@ describe('match list page', () => {
     expect(screen.getByRole('button', { name: 'Load More' })).toBeEnabled();
   });
 
-  it('signing out resets the sort and the competition for the next sign-in', async () => {
+  it('signing out resets the sort and selected competitions for the next sign-in', async () => {
     signIn();
     const matchRequests = fakeBackend();
     render(<UserProvider><Home /></UserProvider>);
-    await userEvent.selectOptions(await screen.findByLabelText('Competition'), 'Bundesliga');
+    await userEvent.click(await screen.findByLabelText('Competition'));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bundesliga' }));
     await userEvent.selectOptions(screen.getByLabelText('Sort'), 'Oldest first');
     await waitFor(() => expect(matchRequests.at(-1)).toBe(
       'limit=20&hide_done=false&sort=date_asc&competition_id=2002',
