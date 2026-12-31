@@ -62,7 +62,7 @@ class MatchFilters:
     `search` trimmed (None when empty), dates as naive UTC."""
 
     hide_done: bool
-    competition_id: int | None
+    competition_ids: list[int] | None
     search: str | None
     date_from: datetime | None
     date_to: datetime | None
@@ -70,8 +70,9 @@ class MatchFilters:
 
 def match_filters(
     hide_done: bool = False,
-    competition_id: int | None = Query(
-        None, description="Only this competition's matches (its external_id)."
+    competition_id: list[int] | None = Query(
+        None,
+        description="Only these competitions' matches (their external_ids). Repeat the parameter to select more than one.",
     ),
     search: str | None = Query(
         None,
@@ -102,7 +103,7 @@ def match_filters(
         )
     return MatchFilters(
         hide_done=hide_done,
-        competition_id=competition_id,
+        competition_ids=competition_id,
         search=(search or "").strip() or None,
         date_from=start,
         date_to=end,
@@ -163,7 +164,7 @@ def read_matches(
             limit,
             after if ascending else before,
             ascending=ascending,
-            competition_id=filters.competition_id,
+            competition_ids=filters.competition_ids,
             search=filters.search,
             date_from=filters.date_from,
             date_to=filters.date_to,
@@ -189,7 +190,7 @@ def count_matches(db: DbSession, current_user: CurrentUser, filters: Filters):
         stmt = matches_count_query(
             current_user.id,
             filters.hide_done,
-            competition_id=filters.competition_id,
+            competition_ids=filters.competition_ids,
             search=filters.search,
             date_from=filters.date_from,
             date_to=filters.date_to,
