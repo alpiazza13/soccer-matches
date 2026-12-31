@@ -400,7 +400,7 @@ export default function Home() {
                   aria-expanded={competitionsOpen}
                   aria-controls="competition-options"
                   onClick={() => setCompetitionsOpen((open) => !open)}
-                  className="min-w-40 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-700 shadow-sm"
+                  className="min-w-40 rounded-lg border border-slate-300 bg-white px-3 py-1 text-left text-sm text-slate-700 shadow-sm"
                 >
                   {competitionIds.length === 0
                     ? 'All competitions'
